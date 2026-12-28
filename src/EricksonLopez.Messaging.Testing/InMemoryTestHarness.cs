@@ -7,29 +7,30 @@ using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Messaging.Contracts;
 using EricksonLopez.Messaging.Transport;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace EricksonLopez.Messaging.Testing;
 
 /// <summary>
-/// Provides an in-memory transport harness that records published and consumed messages for unit testing assertions.
+/// Provides an in-memory transport harness that records published and consumed messages in FIFO order for unit and integration testing assertions.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The harness records all messages passed to <see cref="PublishRawAsync"/> in <see cref="PublishedMessages"/>.
-/// When <see cref="SubscribeAsync"/> is called, the harness immediately invokes the provided handler delegate
-/// and records the outcome (Ack or non-Ack) in <see cref="ConsumedMessages"/>.
-/// </para>
-/// <para>
-/// This design allows straightforward synchronous-style unit tests against the transport layer without
-/// requiring a running consumer hosted service.
+/// It supports both publish-then-subscribe replay (delivering buffered messages upon <see cref="SubscribeAsync"/>)
+/// and subscribe-then-publish live delivery (delivering subsequent messages directly to active subscribers).
 /// </para>
 /// </remarks>
-public sealed class InMemoryTestHarness : IMessageTransport
+public sealed class InMemoryTestHarness : IMessageTransport, IBatchMessageTransport, ITransportReadinessCheck
 {
-    private readonly ConcurrentBag<PublishedMessage> _publishedMessages = new();
-    private readonly ConcurrentBag<ConsumedMessage> _consumedMessages = new();
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _waiters = new();
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _consumedWaiters = new();
+    private readonly ConcurrentQueue<PublishedMessage> _publishedMessages = new();
+    private readonly ConcurrentQueue<ConsumedMessage> _consumedMessages = new();
+    private readonly ConcurrentDictionary<string, List<Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>>>> _liveSubscribers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, HashSet<string>> _deliveredPerDestination = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, List<TaskCompletionSource<bool>>> _waiters = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, List<TaskCompletionSource<bool>>> _consumedWaiters = new(StringComparer.Ordinal);
+    private readonly Lock _syncLock = new();
+    private bool _disposed;
 
     /// <summary>
     /// Gets the snapshot of all messages published through this test harness.
@@ -42,33 +43,69 @@ public sealed class InMemoryTestHarness : IMessageTransport
     public ConsumedMessageList ConsumedMessages => new(_consumedMessages);
 
     /// <inheritdoc />
-    public ValueTask<global::EricksonLopez.Result.Result> PublishRawAsync(
+    public ValueTask<HealthCheckResult> CheckReadinessAsync(CancellationToken cancellationToken = default)
+    {
+        return ValueTask.FromResult(Volatile.Read(ref _disposed)
+            ? HealthCheckResult.Unhealthy("InMemoryTestHarness has been disposed.")
+            : HealthCheckResult.Healthy("InMemoryTestHarness is ready."));
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<global::EricksonLopez.Result.Result> PublishRawAsync(
         string destination,
         ReadOnlyMemory<byte> payload,
         TransportMessageMetadata metadata,
         CancellationToken cancellationToken = default)
     {
-        _publishedMessages.Add(new PublishedMessage(destination, payload, metadata));
-        if (_waiters.TryGetValue(metadata.MessageType, out var tcs))
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(metadata);
+
+        var published = new PublishedMessage(destination, payload, metadata);
+        Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>>[] activeHandlers;
+
+        lock (_syncLock)
         {
-            tcs.TrySetResult(true);
+            _publishedMessages.Enqueue(published);
+            if (_liveSubscribers.TryGetValue(destination, out var handlers) && handlers.Count > 0)
+            {
+                activeHandlers = handlers.ToArray();
+                MarkDeliveredUnderLock(destination, metadata.MessageId);
+            }
+            else
+            {
+                activeHandlers = Array.Empty<Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>>>();
+            }
         }
 
-        return ValueTask.FromResult(global::EricksonLopez.Result.Result.Success());
+        SignalWaiters(_waiters, metadata.MessageType);
+
+        foreach (var handler in activeHandlers)
+        {
+            var ackResult = await handler(payload, metadata, cancellationToken).ConfigureAwait(false);
+            RecordConsumed(destination, payload, metadata, ackResult);
+        }
+
+        return global::EricksonLopez.Result.Result.Success();
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Unlike production transports, the test harness immediately invokes <paramref name="messageHandler"/>
-    /// for every message currently in the published bag that targets <paramref name="destination"/>.
-    /// This enables synchronous test verification without an event loop.
-    /// The Ack/Nack result is recorded in <see cref="ConsumedMessages"/>.
-    /// <para>
-    /// <strong>Important</strong>: Messages published <em>after</em> this call returns are not automatically
-    /// delivered to the handler. To test publish-then-consume flows, publish messages first and then call
-    /// <see cref="SubscribeAsync"/>, or use <see cref="WaitUntilConsumedAsync"/> after triggering consumption.
-    /// </para>
-    /// </remarks>
+    public async ValueTask<global::EricksonLopez.Result.Result> PublishBatchRawAsync(
+        string destination,
+        IReadOnlyList<(ReadOnlyMemory<byte> Payload, TransportMessageMetadata Metadata)> batch,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(batch);
+
+        foreach (var (payload, metadata) in batch)
+        {
+            await PublishRawAsync(destination, payload, metadata, cancellationToken).ConfigureAwait(false);
+        }
+
+        return global::EricksonLopez.Result.Result.Success();
+    }
+
+    /// <inheritdoc />
     public async ValueTask<global::EricksonLopez.Result.Result> SubscribeAsync(
         string destination,
         Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>> messageHandler,
@@ -79,28 +116,72 @@ public sealed class InMemoryTestHarness : IMessageTransport
         ArgumentNullException.ThrowIfNull(messageHandler);
         ArgumentNullException.ThrowIfNull(options);
 
-        // Deliver all already-published messages for this destination to the handler.
-        var pending = _publishedMessages
-            .Where(m => m.Destination.Equals(destination, StringComparison.Ordinal))
-            .ToArray();
+        PublishedMessage[] pending;
+        lock (_syncLock)
+        {
+            var list = _liveSubscribers.GetOrAdd(destination, _ => new List<Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>>>());
+            list.Add(messageHandler);
+
+            var deliveredIds = _deliveredPerDestination.GetOrAdd(destination, _ => new HashSet<string>(StringComparer.Ordinal));
+            pending = _publishedMessages
+                .Where(m => m.Destination.Equals(destination, StringComparison.Ordinal) &&
+                            (string.IsNullOrEmpty(m.Metadata.MessageId) || deliveredIds.Add(m.Metadata.MessageId)))
+                .ToArray();
+        }
 
         foreach (var msg in pending)
         {
-            var ackResult = await messageHandler(msg.Payload, msg.Metadata, cancellationToken);
-            var consumed = new ConsumedMessage(
-                Destination: destination,
-                Payload: msg.Payload,
-                Metadata: msg.Metadata,
-                Succeeded: ackResult == TransportAckResult.Ack);
-            _consumedMessages.Add(consumed);
-
-            if (_consumedWaiters.TryGetValue(msg.Metadata.MessageType, out var tcs))
-            {
-                tcs.TrySetResult(true);
-            }
+            var ackResult = await messageHandler(msg.Payload, msg.Metadata, cancellationToken).ConfigureAwait(false);
+            RecordConsumed(destination, msg.Payload, msg.Metadata, ackResult);
         }
 
         return global::EricksonLopez.Result.Result.Success();
+    }
+
+    private void MarkDeliveredUnderLock(string destination, string? messageId)
+    {
+        if (!string.IsNullOrEmpty(messageId))
+        {
+            var set = _deliveredPerDestination.GetOrAdd(destination, _ => new HashSet<string>(StringComparer.Ordinal));
+            set.Add(messageId);
+        }
+    }
+
+    private void RecordConsumed(
+        string destination,
+        ReadOnlyMemory<byte> payload,
+        TransportMessageMetadata metadata,
+        TransportAckResult ackResult)
+    {
+        var consumed = new ConsumedMessage(
+            Destination: destination,
+            Payload: payload,
+            Metadata: metadata,
+            Succeeded: ackResult == TransportAckResult.Ack);
+        _consumedMessages.Enqueue(consumed);
+        SignalWaiters(_consumedWaiters, metadata.MessageType);
+    }
+
+    private static void SignalWaiters(
+        ConcurrentDictionary<string, List<TaskCompletionSource<bool>>> waitersDict,
+        string messageType)
+    {
+        if (!waitersDict.TryGetValue(messageType, out var list))
+        {
+            return;
+        }
+
+        TaskCompletionSource<bool>[] snapshot;
+        lock (list)
+        {
+            snapshot = list.ToArray();
+            list.Clear();
+        }
+
+        foreach (var tcs in snapshot)
+        {
+            tcs.TrySetResult(true);
+        }
     }
 
     /// <summary>
@@ -108,38 +189,17 @@ public sealed class InMemoryTestHarness : IMessageTransport
     /// </summary>
     /// <param name="messageType">The message type identifier to wait for.</param>
     /// <param name="timeout">The maximum duration to wait before timing out.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains <see langword="true"/>
-    /// if the message was published within the timeout; otherwise, <see langword="false"/>.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) wait operation.
+    /// The result contains <see langword="true"/> if the message was published within the timeout; otherwise, <see langword="false"/>.
     /// </returns>
-    public async ValueTask<bool> WaitUntilPublishedAsync(
+    public ValueTask<bool> WaitUntilPublishedAsync(
         string messageType,
         TimeSpan timeout,
         CancellationToken cancellationToken = default)
     {
-        var tcs = _waiters.GetOrAdd(messageType, _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
-
-        if (PublishedMessages.Contains(messageType))
-        {
-            _waiters.TryRemove(messageType, out _);
-            return true;
-        }
-
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(timeout);
-
-        try
-        {
-            using (cts.Token.Register(() => tcs.TrySetResult(false)))
-            {
-                return await tcs.Task;
-            }
-        }
-        finally
-        {
-            _waiters.TryRemove(messageType, out _);
-        }
+        return WaitForConditionAsync(_waiters, () => PublishedMessages.Contains(messageType), messageType, timeout, cancellationToken);
     }
 
     /// <summary>
@@ -148,22 +208,41 @@ public sealed class InMemoryTestHarness : IMessageTransport
     /// </summary>
     /// <param name="messageType">The message type identifier to wait for.</param>
     /// <param name="timeout">The maximum duration to wait before timing out.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains <see langword="true"/>
-    /// if the message was consumed within the timeout; otherwise, <see langword="false"/>.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) wait operation.
+    /// The result contains <see langword="true"/> if the message was consumed within the timeout; otherwise, <see langword="false"/>.
     /// </returns>
-    public async ValueTask<bool> WaitUntilConsumedAsync(
+    public ValueTask<bool> WaitUntilConsumedAsync(
         string messageType,
         TimeSpan timeout,
         CancellationToken cancellationToken = default)
     {
-        var tcs = _consumedWaiters.GetOrAdd(messageType, _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        return WaitForConditionAsync(_consumedWaiters, () => ConsumedMessages.Contains(messageType), messageType, timeout, cancellationToken);
+    }
 
-        if (ConsumedMessages.Contains(messageType))
+    private static async ValueTask<bool> WaitForConditionAsync(
+        ConcurrentDictionary<string, List<TaskCompletionSource<bool>>> waitersDict,
+        Func<bool> predicate,
+        string messageType,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        if (predicate())
         {
-            _consumedWaiters.TryRemove(messageType, out _);
             return true;
+        }
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var list = waitersDict.GetOrAdd(messageType, _ => new List<TaskCompletionSource<bool>>());
+        lock (list)
+        {
+            if (predicate())
+            {
+                return true;
+            }
+
+            list.Add(tcs);
         }
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -173,19 +252,28 @@ public sealed class InMemoryTestHarness : IMessageTransport
         {
             using (cts.Token.Register(() => tcs.TrySetResult(false)))
             {
-                return await tcs.Task;
+                return await tcs.Task.ConfigureAwait(false);
             }
         }
         finally
         {
-            _consumedWaiters.TryRemove(messageType, out _);
+            lock (list)
+            {
+                list.Remove(tcs);
+            }
         }
     }
 
     /// <summary>
-    /// Asynchronously releases the resources used by this instance.
+    /// Asynchronously marks the test harness as disposed.
     /// </summary>
-    /// <returns>A value task representing the asynchronous disposal operation.</returns>
-    public ValueTask DisposeAsync() => default;
+    /// <remarks>
+    /// Calling this method multiple times is safe and idempotent.
+    /// </remarks>
+    /// <returns>A <see cref="ValueTask"/> representing the completed disposal operation.</returns>
+    public ValueTask DisposeAsync()
+    {
+        Volatile.Write(ref _disposed, true);
+        return default;
+    }
 }
-

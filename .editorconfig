@@ -1,15 +1,10 @@
-# =============================================================================
-# EricksonLopez.Messaging — Root EditorConfig
-# Architecture: C# 13 / .NET 10 / Clean Architecture / Roslyn Analyzers
-# =============================================================================
-
+# Copyright © Erickson Lopez. MIT License.
 root = true
 
 # All files
 [*]
 indent_style = space
 indent_size = 4
-end_of_line = lf
 charset = utf-8
 trim_trailing_whitespace = true
 insert_final_newline = true
@@ -147,25 +142,27 @@ dotnet_naming_style.camel_case_style.capitalization = camel_case
 # -----------------------------------------------------------------------------
 # Global Analyzer Severities (Production Code & Libraries)
 # -----------------------------------------------------------------------------
-# Obsolete APIs & Compiler Invariants (Zero Tolerance)
 dotnet_diagnostic.CS0618.severity = error
 dotnet_diagnostic.CS0619.severity = error
-dotnet_diagnostic.CS0159.severity = error
-
-# Documentation Enforcement (Public APIs)
 dotnet_diagnostic.CS1591.severity = warning
-
-# Code Quality & Performance
 dotnet_diagnostic.CA1852.severity = warning
 dotnet_diagnostic.CA1305.severity = warning
 dotnet_diagnostic.CA1707.severity = warning
 dotnet_diagnostic.IDE1006.severity = warning
 
+[src/**.cs]
+dotnet_diagnostic.CS0618.severity = error
+dotnet_diagnostic.CS0619.severity = error
+dotnet_diagnostic.CS1591.severity = warning
+dotnet_diagnostic.IDE1006.severity = warning
+dotnet_diagnostic.CA1707.severity = warning
+dotnet_diagnostic.CA1852.severity = warning
+dotnet_diagnostic.CA1305.severity = warning
+
 # -----------------------------------------------------------------------------
-# Test Projects Customizations (tests/**/*.cs)
-# Governed by ADR-015 (Osherove naming pattern: Method_Scenario_Expected)
+# Test Projects Customizations (ADR-038 / ADR-015: Method_Scenario_Result)
 # -----------------------------------------------------------------------------
-[tests/**/*.cs]
+[tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.IDE1006.severity = none
 dotnet_diagnostic.CA1852.severity = none
@@ -177,12 +174,18 @@ dotnet_diagnostic.CA2211.severity = none
 dotnet_diagnostic.xUnit1031.severity = suggestion
 dotnet_diagnostic.xUnit1051.severity = suggestion
 
-# -----------------------------------------------------------------------------
-# Benchmarks & Samples Customizations
-# -----------------------------------------------------------------------------
-[{benchmarks,samples}/**/*.cs]
+[benchmarks/**.cs]
+dotnet_diagnostic.IDE1006.severity = none
+dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1852.severity = none
 dotnet_diagnostic.CA1303.severity = none
 dotnet_diagnostic.CA1305.severity = none
 dotnet_diagnostic.CA1050.severity = none
+
+[samples/**.cs]
+dotnet_diagnostic.IDE1006.severity = none
 dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1852.severity = none
+dotnet_diagnostic.CA1303.severity = none
+dotnet_diagnostic.CA1305.severity = none
+dotnet_diagnostic.CA1050.severity = none

@@ -41,7 +41,7 @@ public sealed class MessagingOptionsBuilderTests
     }
 
     [Fact]
-    public void AddExceptionHandling_IsIdempotent()
+    public void AddExceptionHandling_CalledMultipleTimes_IsIdempotent()
     {
         var services = new ServiceCollection();
         var builder = new MessagingOptionsBuilder(services);
@@ -54,7 +54,7 @@ public sealed class MessagingOptionsBuilderTests
     }
 
     [Fact]
-    public void AddLogging_IsIdempotent()
+    public void AddLogging_CalledMultipleTimes_IsIdempotent()
     {
         var services = new ServiceCollection();
         var builder = new MessagingOptionsBuilder(services);
@@ -126,7 +126,7 @@ public sealed class MessagingOptionsBuilderTests
     }
 
     [Fact]
-    public void AddUpcasting_RegistersMessageUpcastingMiddleware()
+    public void AddUpcasting_OnBuilder_RegistersMessageUpcastingMiddleware()
     {
         var services = new ServiceCollection();
         var builder = new MessagingOptionsBuilder(services);
@@ -138,7 +138,7 @@ public sealed class MessagingOptionsBuilderTests
     }
 
     [Fact]
-    public void AddDeduplication_RegistersStoreAndMiddlewareWithOptions()
+    public void AddDeduplication_OnBuilder_RegistersStoreAndMiddlewareWithOptions()
     {
         var services = new ServiceCollection();
         var builder = new MessagingOptionsBuilder(services);

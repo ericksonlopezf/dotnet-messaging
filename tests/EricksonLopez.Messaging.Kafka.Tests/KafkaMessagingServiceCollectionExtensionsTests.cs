@@ -1,10 +1,13 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Linq;
 using AwesomeAssertions;
 using Confluent.Kafka;
+using EricksonLopez.Messaging.Hosting;
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Messaging.Transport.Kafka;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -60,5 +63,53 @@ public class KafkaMessagingServiceCollectionExtensionsTests
         var transport = provider.GetService<IMessageTransport>();
         transport.Should().NotBeNull();
         transport.Should().BeOfType<KafkaMessageTransport>();
+    }
+
+    [Fact]
+    public void AddKafkaMessagingTransport_WhenPreExistingTransportRegistered_ReplacesWithKafkaTransport()
+    {
+        var services = new ServiceCollection();
+        var existingTransport = Substitute.For<IMessageTransport>();
+        services.AddSingleton(existingTransport);
+
+        var producer = Substitute.For<IProducer<string, byte[]>>();
+        services.AddSingleton(producer);
+        services.AddKafkaMessagingTransport();
+
+        using var provider = services.BuildServiceProvider();
+        var transports = System.Linq.Enumerable.ToList(provider.GetServices<IMessageTransport>());
+        transports.Should().ContainSingle();
+        transports[0].Should().BeOfType<KafkaMessageTransport>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AddMessaging_And_AddKafka_OrderInvariance_RegistersExactlyOneTransportAndOneHostedService(bool addMessagingFirst)
+    {
+        var services = new ServiceCollection();
+        var producer = Substitute.For<IProducer<string, byte[]>>();
+        services.AddSingleton(producer);
+
+        if (addMessagingFirst)
+        {
+            services.AddMessaging();
+            services.AddKafkaMessagingTransport();
+        }
+        else
+        {
+            services.AddKafkaMessagingTransport();
+            services.AddMessaging();
+        }
+
+        using var provider = services.BuildServiceProvider();
+        var transports = provider.GetServices<IMessageTransport>().ToList();
+        transports.Should().ContainSingle();
+        transports[0].Should().BeOfType<KafkaMessageTransport>();
+
+        var hostedServices = provider.GetServices<IHostedService>()
+            .Where(s => s is MessagingConsumerHostedService)
+            .ToList();
+        hostedServices.Should().ContainSingle();
     }
 }

@@ -3,7 +3,7 @@
     <Project Path="benchmarks/EricksonLopez.Messaging.Benchmarks/EricksonLopez.Messaging.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/samples/">
-    <Project Path="samples/EricksonLopez.Messaging.Sample/EricksonLopez.Messaging.Sample.csproj" />
+    <Project Path="samples/EricksonLopez.Messaging.Showcase/EricksonLopez.Messaging.Showcase.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/EricksonLopez.Messaging.Abstractions/EricksonLopez.Messaging.Abstractions.csproj" />
@@ -16,6 +16,7 @@
     <Project Path="src/EricksonLopez.Messaging.Kafka/EricksonLopez.Messaging.Kafka.csproj" />
     <Project Path="src/EricksonLopez.Messaging.Events/EricksonLopez.Messaging.Events.csproj" />
     <Project Path="src/EricksonLopez.Messaging.Testing/EricksonLopez.Messaging.Testing.csproj" />
+    <Project Path="src/EricksonLopez.Messaging.Idempotency/EricksonLopez.Messaging.Idempotency.csproj" />
     <Project Path="src/EricksonLopez.Messaging/EricksonLopez.Messaging.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -27,6 +28,7 @@
     <Project Path="tests/EricksonLopez.Messaging.Testing.Tests/EricksonLopez.Messaging.Testing.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Messaging.AwsSqs.Tests/EricksonLopez.Messaging.AwsSqs.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Messaging.Kafka.Tests/EricksonLopez.Messaging.Kafka.Tests.csproj" />
+    <Project Path="tests/EricksonLopez.Messaging.Idempotency.Tests/EricksonLopez.Messaging.Idempotency.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Messaging.Tests/EricksonLopez.Messaging.Tests.csproj" />
     <Project Path="tests/EricksonLopez.Messaging.AotSmokeTest/EricksonLopez.Messaging.AotSmokeTest.csproj" />
   </Folder>

@@ -69,11 +69,33 @@ builder.Services.AddMessaging(options =>
     options.AddDeduplication(d =>
     {
         d.Expiration = TimeSpan.FromMinutes(10);
+        d.Enabled = true;
+        d.MaxCapacity = 50_000;
+        d.RejectInFlightDuplicates = true;
+    });
+
+    // Consumer failure & backpressure tuning
+    options.ConfigureConsumer(c =>
+    {
+        c.MaxConcurrency = 4;
+        c.PrefetchCount = 10;
+        c.UnhandledFailureAckResult = TransportAckResult.DeadLetter;
+        c.NonRetryableFailureAckResult = TransportAckResult.Ack;
+        c.CustomDeadLetterAckResult = TransportAckResult.Ack;
     });
 
     // Custom middleware
     options.AddMiddleware<AuditMiddleware>();
 });
+
+// Distributed idempotency adapter & Kubernetes health probes
+builder.Services.AddMessagingIdempotency(idemp =>
+{
+    idemp.WithScope("orders.deduplication")
+         .WithRetentionBuffer(TimeSpan.FromMinutes(10));
+});
+builder.Services.AddMessagingLivenessCheck();
+builder.Services.AddMessagingReadinessCheck();
 ```
 
 ---

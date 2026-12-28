@@ -155,11 +155,11 @@ public class AwsSqsMessageTransportTests
             SchemaVersion: 3,
             Headers: new Dictionary<string, string> { ["x-custom"] = "custom-val" });
 
-        var result = await transport.PublishRawAsync("https://sqs.us-east-1.amazonaws.com/123/my-queue", rawBytes, metadata);
+        var result = await transport.PublishRawAsync("https://sqs.us-east-1.amazonaws.com/123/my-queue.fifo", rawBytes, metadata);
 
         result.IsSuccess.Should().BeTrue();
         capturedRequest.Should().NotBeNull();
-        capturedRequest!.QueueUrl.Should().Be("https://sqs.us-east-1.amazonaws.com/123/my-queue");
+        capturedRequest!.QueueUrl.Should().Be("https://sqs.us-east-1.amazonaws.com/123/my-queue.fifo");
         capturedRequest.MessageBody.Should().Be(Convert.ToBase64String(rawBytes));
         capturedRequest.MessageAttributes["message-id"].DataType.Should().Be("String");
         capturedRequest.MessageAttributes["message-id"].StringValue.Should().Be("msg-123");
@@ -206,7 +206,7 @@ public class AwsSqsMessageTransportTests
             SchemaVersion: 1,
             Headers: null);
 
-        var result = await transport.PublishRawAsync("https://sqs.my-queue", rawBytes, metadata);
+        var result = await transport.PublishRawAsync("https://sqs.my-queue.fifo", rawBytes, metadata);
 
         result.IsSuccess.Should().BeTrue();
         capturedRequest.Should().NotBeNull();
@@ -253,6 +253,7 @@ public class AwsSqsMessageTransportTests
     {
         var client = Substitute.For<IAmazonSQS>();
         var logger = Substitute.For<ILogger<AwsSqsMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         client.SendMessageAsync(Arg.Any<SendMessageRequest>(), Arg.Any<CancellationToken>())
               .ThrowsAsync(new AmazonSQSException("Network timeout"));
 
@@ -686,6 +687,7 @@ public class AwsSqsMessageTransportTests
     {
         var client = Substitute.For<IAmazonSQS>();
         var logger = Substitute.For<ILogger<AwsSqsMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         using var cts = new CancellationTokenSource();
 
         var callCount = 0;
@@ -1071,7 +1073,7 @@ public class AwsSqsMessageTransportTests
     }
 
     [Fact]
-    public async Task DisposeAsync_WaitsForRunningBackgroundTasksToComplete()
+    public async Task DisposeAsync_WithRunningBackgroundTasks_WaitsForCompletion()
     {
         var client = Substitute.For<IAmazonSQS>();
         var bgTaskCompleted = false;

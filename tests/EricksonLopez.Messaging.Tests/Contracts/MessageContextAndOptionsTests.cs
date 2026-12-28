@@ -189,6 +189,71 @@ public class MessageContextAndOptionsTests
                options.TenantId == tenantId &&
                options.PartitionKey == partitionKey;
     }
+
+    [Fact]
+    public void MessageContext_Reset_ClearsAllFieldsAndEnforcesDisposedFence()
+    {
+        var metadata = TransportMessageMetadata.Create("test.event");
+        var sp = Substitute.For<IServiceProvider>();
+        var context = new MessageContext();
+        context.Initialize(metadata, sp, CancellationToken.None, "Sample Message");
+        context.Items["key1"] = "val1";
+
+        context.Reset();
+
+        Action actMeta = () => _ = context.Metadata;
+        Action actSp = () => _ = context.ServiceProvider;
+        Action actCt = () => _ = context.CancellationToken;
+        Action actMsg = () => _ = context.Message;
+        Action actItems = () => _ = context.Items;
+
+        actMeta.Should().Throw<ObjectDisposedException>();
+        actSp.Should().Throw<ObjectDisposedException>();
+        actCt.Should().Throw<ObjectDisposedException>();
+        actMsg.Should().Throw<ObjectDisposedException>();
+        actItems.Should().Throw<ObjectDisposedException>();
+    }
+
+    [Fact]
+    public void MessageContext_Initialize_AfterReset_AllowsSafeReuse()
+    {
+        var metadata1 = TransportMessageMetadata.Create("test.event.1");
+        var metadata2 = TransportMessageMetadata.Create("test.event.2");
+        var sp = Substitute.For<IServiceProvider>();
+        var context = new MessageContext();
+
+        context.Initialize(metadata1, sp, CancellationToken.None, "msg1");
+        context.Metadata.MessageId.Should().Be(metadata1.MessageId);
+        context.Reset();
+
+        context.Initialize(metadata2, sp, CancellationToken.None, "msg2");
+        context.Metadata.MessageId.Should().Be(metadata2.MessageId);
+        context.Message.Should().Be("msg2");
+    }
+
+    private readonly record struct SampleStructMessage(int Id, string Name) : IMessage;
+
+    [Fact]
+    public void MessageContextGeneric_Value_StoresInlineAndProvidesLazyBoxing()
+    {
+        var metadata = TransportMessageMetadata.Create("test.struct");
+        var sp = Substitute.For<IServiceProvider>();
+        var context = new MessageContext<SampleStructMessage>();
+        context.Initialize(metadata, sp, CancellationToken.None);
+
+        context.Value = new SampleStructMessage(123, "Alpha");
+
+        // Typed Value access: 0 boxing
+        context.Value.Id.Should().Be(123);
+        context.Value.Name.Should().Be("Alpha");
+
+        // Object Message property: lazy unboxing/boxing
+        context.Message.Should().Be(new SampleStructMessage(123, "Alpha"));
+
+        context.Reset();
+        Action act = () => _ = context.Message;
+        act.Should().Throw<ObjectDisposedException>();
+    }
 }
 
 

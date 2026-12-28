@@ -1,0 +1,31 @@
+{
+  "stryker-config": {
+    "project": "EricksonLopez.Messaging.Idempotency.csproj",
+    "test-projects": [
+      "EricksonLopez.Messaging.Idempotency.Tests.csproj"
+    ],
+    "mutate": [
+      "**/*.cs",
+      "!bin/**",
+      "!obj/**",
+      "!**/*.g.cs",
+      "!**/*.AssemblyInfo.cs"
+    ],
+    "thresholds": {
+      "high": 100,
+      "low": 98,
+      "break": 95
+    },
+    "reporters": [
+      "html",
+      "json",
+      "cleartext",
+      "progress"
+    ],
+    "concurrency": 2,
+    "ignore-methods": [
+      "ConfigureAwait",
+      "Dispose"
+    ]
+  }
+}

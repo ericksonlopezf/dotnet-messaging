@@ -1,9 +1,5 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
-using System.Linq;
-
-namespace Microsoft.Extensions.DependencyInjection;
-
 using System.Diagnostics.CodeAnalysis;
 using EricksonLopez.Messaging.Contracts;
 using EricksonLopez.Messaging.Dispatch;
@@ -14,6 +10,10 @@ using EricksonLopez.Messaging.Serialization;
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Messaging.Transport.InMemory;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// Provides extension methods for registering messaging services, handlers, and upcasters in an <see cref="IServiceCollection"/>.
@@ -26,7 +26,7 @@ public static class MessagingServiceCollectionExtensions
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configure">The delegate to configure messaging options and middleware, if specified.</param>
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddMessaging(
         this IServiceCollection services,
         Action<MessagingOptionsBuilder>? configure = null)
@@ -34,14 +34,17 @@ public static class MessagingServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton<IMessageSerializer>(sp => new NativeAotJsonSerializer(
-            sp.GetService<System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver>(),
-            sp.GetService<Microsoft.Extensions.Options.IOptions<System.Text.Json.JsonSerializerOptions>>()));
-        services.TryAddSingleton<IMessageTransport, InMemoryMessageTransport>();
+            sp.GetServices<System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver>(),
+            sp.GetService<IOptions<System.Text.Json.JsonSerializerOptions>>()));
+        services.TryAddSingleton<InMemoryMessageTransport>();
+        services.TryAddSingleton<IMessageTransport>(sp => sp.GetRequiredService<InMemoryMessageTransport>());
+        services.TryAddSingleton<IBatchMessageTransport>(sp => sp.GetRequiredService<InMemoryMessageTransport>());
+        services.TryAddSingleton<IDeferableMessageTransport>(sp => sp.GetRequiredService<InMemoryMessageTransport>());
         services.TryAddSingleton<DefaultMessageDispatcher>();
         services.TryAddSingleton<IMessageDispatcher>(sp => sp.GetRequiredService<DefaultMessageDispatcher>());
         services.TryAddSingleton<IMessagePublisher, MessagePublisher>();
         services.TryAddSingleton<IMessageConsumer, MessageConsumer>();
-        services.AddHostedService<MessagingConsumerHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, MessagingConsumerHostedService>());
 
         var builder = new MessagingOptionsBuilder(services);
         builder.AddTracing();
@@ -60,7 +63,7 @@ public static class MessagingServiceCollectionExtensions
     /// <typeparam name="THandler">The type of the message handler implementation.</typeparam>
     /// <param name="services">The service collection to configure.</param>
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddMessageHandler<
         TMessage,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
@@ -68,12 +71,13 @@ public static class MessagingServiceCollectionExtensions
         where TMessage : notnull
         where THandler : class, IMessageHandler<TMessage>
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddScoped<THandler>();
         services.AddScoped<IMessageHandler<TMessage>>(sp => sp.GetRequiredService<THandler>());
 
         var typeName = MessageTypeCache<TMessage>.TypeName;
 
-        // Auto-register binding in the dispatcher and consumer
         services.AddSingleton<IHandlerRegistration>(new HandlerRegistration<TMessage, THandler>(typeName));
 
         return services;
@@ -87,7 +91,7 @@ public static class MessagingServiceCollectionExtensions
     /// <typeparam name="TUpcaster">The type of the upcaster implementation.</typeparam>
     /// <param name="services">The service collection to configure.</param>
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddMessageUpcaster<
         TOldMessage,
         TNewMessage,
@@ -97,6 +101,8 @@ public static class MessagingServiceCollectionExtensions
         where TNewMessage : class, IMessage
         where TUpcaster : class, IMessageUpcaster<TOldMessage, TNewMessage>
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddScoped<TUpcaster>();
         services.AddSingleton<IMessageUpcasterInvoker, MessageUpcasterInvoker<TOldMessage, TNewMessage, TUpcaster>>();
 

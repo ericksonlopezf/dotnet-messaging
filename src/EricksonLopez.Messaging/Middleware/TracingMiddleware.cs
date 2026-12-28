@@ -1,13 +1,12 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
-
-namespace EricksonLopez.Messaging.Middleware;
-
-using System.Diagnostics;
 using EricksonLopez.Messaging.Contracts;
 using EricksonLopez.Messaging.Diagnostics;
+namespace EricksonLopez.Messaging.Middleware;
+
 using EricksonLopez.Result;
 
 /// <summary>
@@ -46,6 +45,7 @@ public sealed class TracingMiddleware : IMessageMiddleware
             {
                 activity.SetTag("messaging.tenant.id", metadata.TenantId);
             }
+
             if (!string.IsNullOrEmpty(metadata.PartitionKey))
             {
                 activity.SetTag("messaging.destination.partition.id", metadata.PartitionKey);
@@ -56,12 +56,14 @@ public sealed class TracingMiddleware : IMessageMiddleware
         try
         {
             var result = await next(context, cancellationToken).ConfigureAwait(false);
-            MessagingDiagnostics.ProcessingDuration.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+            MessagingDiagnostics.ProcessingDuration.Record(
+                Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds,
+                MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
 
             if (result.IsFailure)
             {
-                activity?.SetStatus(ActivityStatusCode.Error, result.Error.Description);
-                MessagingDiagnostics.MessagesFailed.Add(1);
+                activity?.SetStatus(ActivityStatusCode.Error, SecretRedactor.Sanitize(result.Error.Description));
+                MessagingDiagnostics.MessagesFailed.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
             }
             else
             {
@@ -72,14 +74,13 @@ public sealed class TracingMiddleware : IMessageMiddleware
         }
         catch (Exception ex)
         {
-            MessagingDiagnostics.ProcessingDuration.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
-            MessagingDiagnostics.MessagesFailed.Add(1);
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            MessagingDiagnostics.ProcessingDuration.Record(
+                Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds,
+                MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
+            MessagingDiagnostics.MessagesFailed.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
+            activity?.SetStatus(ActivityStatusCode.Error, SecretRedactor.Sanitize(ex.Message));
             activity?.AddException(ex);
             throw;
         }
     }
 }
-
-
-

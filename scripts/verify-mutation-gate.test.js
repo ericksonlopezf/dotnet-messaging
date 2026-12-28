@@ -303,9 +303,52 @@ describe('verify-mutation-gate unit tests', () => {
     assert.strictEqual(res.needsStryker, false);
     assert.strictEqual(res.canProceed, true);
     assert.strictEqual(res.bypassed, true);
+    assert.ok(res.bypassActor, 'Bypass must record actor in audit trail');
+    assert.ok(res.bypassTimestamp, 'Bypass must record ISO timestamp in audit trail');
     delete process.env.SKIP_MUTATION_GATE;
-    console.log('✅ Test 9 Passed: skip_mutation_gate bypass functions correctly');
+    console.log('✅ Test 9 Passed: skip_mutation_gate bypass records audit trail accurately');
   }
 
-  console.log('\n🎉 ALL 9 QUALITY GATE TESTS PASSED!\n');
+  // Test 10: workflow_run fallback without verified numeric commit status must NOT fabricate 100% score
+  {
+    const mockContext = {
+      repo: { owner: 'ericksonlopezf', repo: 'dotnet-messaging' },
+      sha: 'unverifiedRunSha'
+    };
+
+    const freshDate = new Date().toISOString();
+    const mockGithub = {
+      rest: {
+        repos: {
+          listCommits: async () => ({ data: [{ sha: 'unverifiedRunSha' }] }),
+          getCombinedStatusForRef: async () => ({ data: { statuses: [] } })
+        },
+        actions: {
+          listWorkflowRuns: async () => ({
+            data: {
+              workflow_runs: [
+                {
+                  id: 777,
+                  head_sha: 'unverifiedRunSha',
+                  conclusion: 'success',
+                  updated_at: freshDate,
+                  html_url: 'https://github.com/ericksonlopezf/dotnet-messaging/actions/runs/777'
+                }
+              ]
+            }
+          })
+        }
+      }
+    };
+
+    const outputs = {};
+    const mockCore = { setOutput: (k, v) => { outputs[k] = v; } };
+    const res = await verifyMutationGate({ github: mockGithub, context: mockContext, core: mockCore });
+    assert.strictEqual(res.mutationScore, null, 'Must never fabricate 100.0% without verified commit status');
+    assert.strictEqual(res.needsStryker, true, 'Must trigger Stryker when numeric score is unverified');
+    assert.strictEqual(res.canProceed, false);
+    console.log('✅ Test 10 Passed: workflow_run without commit status does not fabricate 100% score');
+  }
+
+  console.log('\n🎉 ALL 10 QUALITY GATE TESTS PASSED!\n');
 })();

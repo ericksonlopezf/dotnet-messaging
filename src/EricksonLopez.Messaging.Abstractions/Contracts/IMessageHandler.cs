@@ -18,10 +18,10 @@ public interface IMessageHandler<in TMessage> where TMessage : notnull
     /// </summary>
     /// <param name="message">The incoming strongly-typed message instance to handle.</param>
     /// <param name="context">The ambient execution context containing metadata, scope, and items.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
-    /// representing the processing outcome.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> representing the processing outcome.
     /// </returns>
     ValueTask<Result> HandleAsync(
         TMessage message,

@@ -1,21 +1,23 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-
-namespace EricksonLopez.Messaging.Analyzers.Analyzers;
-
 using System.Collections.Immutable;
+using System.Linq;
 using EricksonLopez.Messaging.Analyzers.Rules;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+namespace EricksonLopez.Messaging.Analyzers.Analyzers;
+
 /// <summary>
 /// Provides a Roslyn analyzer that detects synchronous blocking calls in message handlers.
 /// </summary>
+/// <remarks>
+/// Inspects member accesses and invocations inside types implementing <c>IMessageHandler&lt;TMessage&gt;</c>
+/// and reports diagnostic <c>ELMSG008</c> on <c>.Result</c>, <c>.Wait()</c>, <c>.GetResult()</c>,
+/// <c>Task.WaitAll()</c>, <c>Task.WaitAny()</c>, and <c>Thread.Sleep()</c>.
+/// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class HandlerAsyncAnalyzer : DiagnosticAnalyzer
 {
@@ -42,6 +44,11 @@ public sealed class HandlerAsyncAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        if (IsInsideNameOfExpression(memberAccess))
+        {
+            return;
+        }
+
         if (!IsInsideMessageHandler(context))
         {
             return;
@@ -62,6 +69,21 @@ public sealed class HandlerAsyncAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    private static bool IsInsideNameOfExpression(SyntaxNode node)
+    {
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is InvocationExpressionSyntax invocation &&
+                invocation.Expression is IdentifierNameSyntax id &&
+                id.Identifier.Text == "nameof")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
@@ -71,7 +93,11 @@ public sealed class HandlerAsyncAnalyzer : DiagnosticAnalyzer
         }
 
         var methodName = memberAccess.Name.Identifier.Text;
-        if (methodName != "Wait" && methodName != "GetResult")
+        if (methodName != "Wait" &&
+            methodName != "GetResult" &&
+            methodName != "WaitAll" &&
+            methodName != "WaitAny" &&
+            methodName != "Sleep")
         {
             return;
         }
@@ -81,11 +107,45 @@ public sealed class HandlerAsyncAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        if (methodName is "WaitAll" or "WaitAny")
+        {
+            var symbol = context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol as IMethodSymbol;
+            var containing = symbol?.ContainingType?.ToDisplayString();
+            if (containing is not null && containing.StartsWith("System.Threading.Tasks.Task", StringComparison.Ordinal))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.SynchronousBlockingInHandler,
+                    invocation.GetLocation(),
+                    GetEnclosingClassName(invocation),
+                    $"Task.{methodName}()"));
+            }
+
+            return;
+        }
+
+        if (methodName == "Sleep")
+        {
+            var symbol = context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol as IMethodSymbol;
+            var containing = symbol?.ContainingType?.ToDisplayString();
+            if (string.Equals(containing, "System.Threading.Thread", StringComparison.Ordinal))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.SynchronousBlockingInHandler,
+                    invocation.GetLocation(),
+                    GetEnclosingClassName(invocation),
+                    "Thread.Sleep()"));
+            }
+
+            return;
+        }
+
         var typeName = context.SemanticModel.GetTypeInfo(memberAccess.Expression, context.CancellationToken).Type?.ToDisplayString();
         if (typeName is not null &&
             (typeName.StartsWith("System.Threading.Tasks.Task", StringComparison.Ordinal) ||
              typeName.StartsWith("System.Runtime.CompilerServices.TaskAwaiter", StringComparison.Ordinal) ||
-             typeName.StartsWith("System.Runtime.CompilerServices.ValueTaskAwaiter", StringComparison.Ordinal)))
+             typeName.StartsWith("System.Runtime.CompilerServices.ValueTaskAwaiter", StringComparison.Ordinal) ||
+             typeName.StartsWith("System.Runtime.CompilerServices.ConfiguredTaskAwaitable", StringComparison.Ordinal) ||
+             typeName.StartsWith("System.Runtime.CompilerServices.ConfiguredValueTaskAwaitable", StringComparison.Ordinal)))
         {
             var diagnostic = Diagnostic.Create(
                 DiagnosticDescriptors.SynchronousBlockingInHandler,
@@ -99,31 +159,25 @@ public sealed class HandlerAsyncAnalyzer : DiagnosticAnalyzer
 
     private static bool IsInsideMessageHandler(SyntaxNodeAnalysisContext context)
     {
-        var classDeclaration = context.Node.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
-        if (classDeclaration is null)
+        var typeDeclaration = context.Node.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+        if (typeDeclaration is null)
         {
             return false;
         }
 
-        if (context.SemanticModel.GetDeclaredSymbol(classDeclaration, context.CancellationToken) is not INamedTypeSymbol classSymbol)
+        if (context.SemanticModel.GetDeclaredSymbol(typeDeclaration, context.CancellationToken) is not INamedTypeSymbol typeSymbol)
         {
             return false;
         }
 
-        return classSymbol.AllInterfaces.Any(i =>
+        return typeSymbol.AllInterfaces.Any(i =>
             i.IsGenericType &&
             i.ConstructedFrom.ToDisplayString().StartsWith(HandlerInterfaceName, StringComparison.Ordinal));
     }
 
     private static string GetEnclosingClassName(SyntaxNode node)
     {
-        var classDeclaration = node.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
-        return classDeclaration?.Identifier.Text ?? "Handler";
+        var typeDeclaration = node.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+        return typeDeclaration?.Identifier.Text ?? "Handler";
     }
 }
-
-
-
-
-
-

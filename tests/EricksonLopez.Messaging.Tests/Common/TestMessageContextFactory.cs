@@ -8,14 +8,8 @@ using System.Collections.Generic;
 using EricksonLopez.Messaging.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 
-/// <summary>
-/// Centralized test factory for creating configured <see cref="MessageContext"/> and <see cref="TransportMessageMetadata"/> instances.
-/// </summary>
 public static class TestMessageContextFactory
 {
-    /// <summary>
-    /// Creates a new <see cref="MessageContext"/> with customizable metadata and dependencies.
-    /// </summary>
     public static MessageContext CreateContext(
         string messageType = "test.event",
         string? correlationId = "corr-test",
@@ -45,21 +39,12 @@ public static class TestMessageContextFactory
         return new MessageContext(metadata, serviceProvider, cancellationToken);
     }
 
-    /// <summary>
-    /// Creates a new <see cref="MessageContext"/> with a specified cancellation token.
-    /// </summary>
     public static MessageContext CreateContext(CancellationToken cancellationToken) =>
         CreateContext("test.event", "corr-test", cancellationToken: cancellationToken);
 
-    /// <summary>
-    /// Creates a new <see cref="MessageContext"/> with message type and correlation ID.
-    /// </summary>
     public static MessageContext CreateContext(string messageType, string correlationId) =>
         CreateContext(messageType, correlationId, cancellationToken: default);
 
-    /// <summary>
-    /// Creates a default <see cref="TransportMessageMetadata"/> instance for test assertions.
-    /// </summary>
     public static TransportMessageMetadata CreateMetadata(
         string messageType = "test.event",
         string? correlationId = "corr-test",

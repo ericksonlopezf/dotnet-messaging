@@ -1261,7 +1261,7 @@ public class MessagePublisherTests
         {
             ShouldListenTo = s => s.Name == "EricksonLopez.Messaging",
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = act => stoppedActivity = act
+            ActivityStopped = act => { if (act.DisplayName.Contains("publish_batch")) stoppedActivity = act; }
         };
         ActivitySource.AddActivityListener(listener);
 
@@ -1286,7 +1286,7 @@ public class MessagePublisherTests
         {
             ShouldListenTo = s => s.Name == "EricksonLopez.Messaging",
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = act => stoppedActivity = act
+            ActivityStopped = act => { if (act.DisplayName.Contains("send_batch")) stoppedActivity = act; }
         };
         ActivitySource.AddActivityListener(listener);
 

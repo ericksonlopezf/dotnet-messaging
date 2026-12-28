@@ -1,6 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Result;
@@ -151,7 +152,7 @@ public class InMemoryMessageTransportTests
     public async Task PublishRawAsync_NoSubscribers_LogsDebugAndReturnsSuccess()
     {
         // Arrange
-        var logger = Substitute.For<ILogger<InMemoryMessageTransport>>();
+        var logger = new TestLogger<InMemoryMessageTransport>();
         var transport = new InMemoryMessageTransport(logger: logger);
         var payload = Encoding.UTF8.GetBytes("payload");
         var metadata = TestMessageContextFactory.CreateMetadata();
@@ -161,12 +162,9 @@ public class InMemoryMessageTransportTests
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        logger.Received(1).Log(
-            LogLevel.Debug,
-            Arg.Any<EventId>(),
-            Arg.Is<object>(o => o.ToString()!.Contains("No active subscribers for destination 'unrouted.topic'")),
-            Arg.Any<Exception>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        logger.Entries.Should().ContainSingle(e =>
+            e.Level == LogLevel.Debug &&
+            e.Message.Contains("No active subscribers for destination 'unrouted.topic'"));
     }
 
     [Fact]
@@ -318,7 +316,7 @@ public class InMemoryMessageTransportTests
     public async Task SubscribeAsync_HandlerThrowsException_LogsErrorAndRecovers()
     {
         // Arrange
-        var logger = Substitute.For<ILogger<InMemoryMessageTransport>>();
+        var logger = new TestLogger<InMemoryMessageTransport>();
         var transport = new InMemoryMessageTransport(logger: logger);
         int attempts = 0;
         var secondMsgTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -351,12 +349,11 @@ public class InMemoryMessageTransportTests
         // Assert
         (await secondMsgTcs.Task.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeTrue();
 
-        logger.Received(1).Log(
-            LogLevel.Error,
-            Arg.Any<EventId>(),
-            Arg.Is<object>(o => o.ToString()!.Contains($"Unexpected error processing in-memory message '{meta1.MessageId}'")),
-            Arg.Is<Exception>(ex => ex is InvalidOperationException && ex.Message == "Handler exploded"),
-            Arg.Any<Func<object, Exception?, string>>());
+        logger.Entries.Should().ContainSingle(e =>
+            e.Level == LogLevel.Error &&
+            e.Message.Contains($"Unexpected error processing in-memory message '{meta1.MessageId}'") &&
+            e.Exception is InvalidOperationException &&
+            e.Exception.Message == "Handler exploded");
 
         await transport.DisposeAsync();
     }
@@ -1631,7 +1628,7 @@ public class InMemoryMessageTransportTests
         var transport = new InMemoryMessageTransport();
         var options = Options.Create(new InMemoryTransportOptions());
         var packetType = typeof(InMemoryMessageTransport).GetNestedType("InMemoryPacket", System.Reflection.BindingFlags.NonPublic)!;
-        
+
         var createBoundedMethod = typeof(Channel).GetMethod("CreateBounded", new[] { typeof(int) })!.MakeGenericMethod(packetType);
         var actualChannel = createBoundedMethod.Invoke(null, new object[] { 1 })!;
 
@@ -1639,7 +1636,7 @@ public class InMemoryMessageTransportTests
 
         var method = typeof(InMemoryMessageTransport).GetMethod("RunSubscriptionLoopAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         var cts = new CancellationTokenSource();
-        
+
         var task = (Task)method.Invoke(transport, new object[] { actualChannel, handler, cts.Token })!;
 
         cts.Cancel();
@@ -1708,7 +1705,7 @@ public class InMemoryMessageTransportTests
     }
 
     [Fact]
-    public async Task DisposeAsync_ClearsSubscriptions()
+    public async Task DisposeAsync_WithActiveSubscriptions_ClearsSubscriptions()
     {
         var transport = new InMemoryMessageTransport();
         await transport.SubscribeAsync("clear.topic", (p, m, ct) => ValueTask.FromResult(TransportAckResult.Ack), new TransportSubscriptionOptions { MaxConcurrency = 1 });
@@ -1741,7 +1738,7 @@ public class InMemoryMessageTransportTests
 
     [Fact]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075")]
-    public async Task DisposeAsync_CompletesChannelsAndClearsSubscriptionLists()
+    public async Task DisposeAsync_WithActiveChannels_CompletesChannelsAndClearsSubscriptionLists()
     {
         var transport = new InMemoryMessageTransport();
         await transport.SubscribeAsync("dispose.test", (_, _, _) => ValueTask.FromResult(TransportAckResult.Ack), new TransportSubscriptionOptions { MaxConcurrency = 1 });

@@ -8,6 +8,9 @@ on:
         required: false
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   smoke-test:
     name: AOT Smoke Test (Ubuntu)
@@ -17,13 +20,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
 
       - name: Restore SNK key
         if: env.SNK_KEY != ''
-        run: echo "$SNK_KEY" | base64 -d > EricksonLopez.snk
+        run: |
+          echo "$SNK_KEY" | base64 -d > EricksonLopez.snk
+          echo "PublicSign=false" >> "$GITHUB_ENV"
         env:
           SNK_KEY: ${{ secrets.SNK_KEY }}
 
@@ -31,17 +36,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
 
       - name: Restore dependencies
-        run: dotnet restore tests/EricksonLopez.Messaging.AotSmokeTest/EricksonLopez.Messaging.AotSmokeTest.csproj
+        run: dotnet restore tests/EricksonLopez.Messaging.AotSmokeTest/EricksonLopez.Messaging.AotSmokeTest.csproj -r linux-x64
 
       - name: Build & Publish NativeAOT
         run: >
           dotnet publish tests/EricksonLopez.Messaging.AotSmokeTest/EricksonLopez.Messaging.AotSmokeTest.csproj
           -c Release
           -r linux-x64
-          --self-contained
-          -p:PublishAot=true
+          --no-restore
+          -p:TrimmerSingleWarn=false
           -p:TreatWarningsAsErrors=true
           -o ./aot-output
 
       - name: Execute NativeAOT Binary
         run: ./aot-output/EricksonLopez.Messaging.AotSmokeTest
+
+      - name: Cleanup Strong Name key
+        if: always()
+        run: |
+          shred -u -z EricksonLopez.snk 2>/dev/null || rm -f EricksonLopez.snk
+          git checkout -- EricksonLopez.snk

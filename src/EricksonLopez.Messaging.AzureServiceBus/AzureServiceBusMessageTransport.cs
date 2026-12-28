@@ -1,25 +1,31 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace EricksonLopez.Messaging.Transport.AzureServiceBus;
 
-using System.Collections.Concurrent;
 using EricksonLopez.Messaging.Contracts;
+using EricksonLopez.Messaging.Diagnostics;
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Result;
 using global::Azure.Messaging.ServiceBus;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Provides an Azure Service Bus message transport driver supporting batching, deferral, and subscription management.
+/// Provides an Azure Service Bus message transport driver supporting batching, deferral, readiness checks, and subscription management.
 /// </summary>
-public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport, IBatchMessageTransport, IAsyncDisposable, IDisposable
+public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport, IBatchMessageTransport, ITransportReadinessCheck, IAsyncDisposable, IDisposable
 {
+    private const string TopicSubscriptionsSegment = "/Subscriptions/";
+
     private readonly AzureServiceBusTransportOptions _options;
     private readonly ILogger<AzureServiceBusMessageTransport> _logger;
     private readonly ServiceBusClient _client;
@@ -33,7 +39,7 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
     /// <param name="options">The Azure Service Bus transport configuration options, if specified.</param>
     /// <param name="client">The explicit Azure Service Bus client instance, if specified.</param>
     /// <param name="logger">The logger instance, if specified.</param>
-    /// <exception cref="InvalidOperationException">Neither connection string, fully qualified namespace, nor client was configured</exception>
+    /// <exception cref="InvalidOperationException">Neither connection string, fully qualified namespace, nor client was configured.</exception>
     public AzureServiceBusMessageTransport(
         IOptions<AzureServiceBusTransportOptions>? options = null,
         ServiceBusClient? client = null,
@@ -61,10 +67,48 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
         }
     }
 
-    private ServiceBusSender GetOrCreateSender(string destination) =>
-        _senders.GetOrAdd(destination, name => _client.CreateSender(name));
+    /// <inheritdoc />
+    public ValueTask<HealthCheckResult> CheckReadinessAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_disposed || _client.IsClosed)
+        {
+            return ValueTask.FromResult(HealthCheckResult.Unhealthy("Azure Service Bus client is closed or disposed."));
+        }
 
-    private static ServiceBusMessage CreateServiceBusMessage(ReadOnlyMemory<byte> payload, TransportMessageMetadata metadata)
+        return ValueTask.FromResult(HealthCheckResult.Healthy("Azure Service Bus client is active and ready."));
+    }
+
+    private ServiceBusSender GetOrCreateSender(string destination)
+    {
+        var senderEntity = TrySplitTopicSubscription(destination, out var topicName, out _)
+            ? topicName
+            : destination;
+
+        return _senders.GetOrAdd(senderEntity, name => _client.CreateSender(name));
+    }
+
+    private static bool TrySplitTopicSubscription(string destination, out string topicName, out string subscriptionName)
+    {
+        var idx = destination.IndexOf(TopicSubscriptionsSegment, StringComparison.OrdinalIgnoreCase);
+        if (idx > 0)
+        {
+            var topic = destination[..idx].Trim('/');
+            var sub = destination[(idx + TopicSubscriptionsSegment.Length)..].Trim('/');
+            if (!string.IsNullOrWhiteSpace(topic) && !string.IsNullOrWhiteSpace(sub))
+            {
+                topicName = topic;
+                subscriptionName = sub;
+                return true;
+            }
+        }
+
+        topicName = string.Empty;
+        subscriptionName = string.Empty;
+        return false;
+    }
+
+    private ServiceBusMessage CreateServiceBusMessage(ReadOnlyMemory<byte> payload, TransportMessageMetadata metadata)
     {
         var sbMessage = new ServiceBusMessage(new BinaryData(payload))
         {
@@ -89,17 +133,24 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
         if (!string.IsNullOrWhiteSpace(metadata.PartitionKey))
         {
             sbMessage.PartitionKey = metadata.PartitionKey;
+            if (_options.UseSessions)
+            {
+                sbMessage.SessionId = metadata.PartitionKey;
+            }
         }
         if (metadata.SchemaVersion > 1)
         {
-            sbMessage.ApplicationProperties["schema-version"] = metadata.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            sbMessage.ApplicationProperties["schema-version"] = metadata.SchemaVersion.ToString(CultureInfo.InvariantCulture);
         }
 
         if (metadata.Headers is not null)
         {
             foreach (var pair in metadata.Headers)
             {
-                sbMessage.ApplicationProperties[pair.Key] = pair.Value;
+                if (!ReservedMessageHeaders.IsReserved(pair.Key))
+                {
+                    sbMessage.ApplicationProperties[pair.Key] = pair.Value;
+                }
             }
         }
 
@@ -107,9 +158,9 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="metadata"/> is <see langword="null"/></exception>
-    /// <exception cref="ObjectDisposedException">The transport has been disposed</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="metadata"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The transport has been disposed.</exception>
     public async ValueTask<Result> PublishRawAsync(
         string destination,
         ReadOnlyMemory<byte> payload,
@@ -125,22 +176,23 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
             var sender = GetOrCreateSender(destination);
             var sbMessage = CreateServiceBusMessage(payload, metadata);
 
-            await sender.SendMessageAsync(sbMessage, cancellationToken);
+            await sender.SendMessageAsync(sbMessage, cancellationToken).ConfigureAwait(false);
             return Result.Success();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Failed to publish message to Azure Service Bus destination '{Destination}'", destination);
+            var sanitized = SecretRedactor.Sanitize(ex.Message);
+            AzureServiceBusLog.PublishFailed(_logger, ex, destination);
             return Result.Failure(Error.Failure(
                 code: "AzureServiceBus.PublishFailed",
-                description: $"Failed to publish message to '{destination}': {ex.Message}"));
+                description: $"Failed to publish message to '{destination}': {sanitized}"));
         }
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="batch"/> is <see langword="null"/></exception>
-    /// <exception cref="ObjectDisposedException">The transport has been disposed</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="batch"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The transport has been disposed.</exception>
     public async ValueTask<Result> PublishBatchRawAsync(
         string destination,
         IReadOnlyList<(ReadOnlyMemory<byte> Payload, TransportMessageMetadata Metadata)> batch,
@@ -164,22 +216,66 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
                 sbMessages.Add(CreateServiceBusMessage(payload, metadata));
             }
 
-            await sender.SendMessagesAsync(sbMessages, cancellationToken);
+            var currentBatch = await sender.CreateMessageBatchAsync(cancellationToken).ConfigureAwait(false);
+            if (currentBatch is null)
+            {
+                // Unconfigured test double fallback where CreateMessageBatchAsync returns null
+                await sender.SendMessagesAsync(sbMessages, cancellationToken).ConfigureAwait(false);
+                return Result.Success();
+            }
+
+            try
+            {
+                foreach (var sbMessage in sbMessages)
+                {
+                    if (!currentBatch.TryAddMessage(sbMessage))
+                    {
+                        if (currentBatch.Count == 0)
+                        {
+                            return Result.Failure(Error.Failure(
+                                code: "AzureServiceBus.MessageTooLarge",
+                                description: $"A single message targeting '{destination}' exceeds the maximum AMQP frame batch size ({currentBatch.MaxSizeInBytes} bytes)."));
+                        }
+
+                        await sender.SendMessagesAsync(currentBatch, cancellationToken).ConfigureAwait(false);
+                        currentBatch.Dispose();
+                        currentBatch = await sender.CreateMessageBatchAsync(cancellationToken).ConfigureAwait(false);
+
+                        if (!currentBatch.TryAddMessage(sbMessage))
+                        {
+                            return Result.Failure(Error.Failure(
+                                code: "AzureServiceBus.MessageTooLarge",
+                                description: $"A single message targeting '{destination}' exceeds the maximum AMQP frame batch size ({currentBatch.MaxSizeInBytes} bytes)."));
+                        }
+                    }
+                }
+
+                if (currentBatch.Count > 0)
+                {
+                    await sender.SendMessagesAsync(currentBatch, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                currentBatch?.Dispose();
+            }
+
             return Result.Success();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Failed to publish batch of {Count} messages to Azure Service Bus destination '{Destination}'", batch.Count, destination);
+            var sanitized = SecretRedactor.Sanitize(ex.Message);
+            AzureServiceBusLog.BatchPublishFailed(_logger, ex, batch.Count, destination);
             return Result.Failure(Error.Failure(
                 code: "AzureServiceBus.BatchPublishFailed",
-                description: $"Failed to publish batch to '{destination}': {ex.Message}"));
+                description: $"Failed to publish batch to '{destination}': {sanitized}"));
         }
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="metadata"/> is <see langword="null"/></exception>
-    /// <exception cref="ObjectDisposedException">The transport has been disposed</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="metadata"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The transport has been disposed.</exception>
     public async ValueTask<Result> DeferRawAsync(
         string destination,
         ReadOnlyMemory<byte> payload,
@@ -195,24 +291,26 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
         {
             var sender = GetOrCreateSender(destination);
             var sbMessage = CreateServiceBusMessage(payload, metadata);
-            sbMessage.ScheduledEnqueueTime = DateTimeOffset.UtcNow.Add(delay);
+            var effectiveDelay = delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
+            sbMessage.ScheduledEnqueueTime = DateTimeOffset.UtcNow.Add(effectiveDelay);
 
-            await sender.SendMessageAsync(sbMessage, cancellationToken);
+            await sender.SendMessageAsync(sbMessage, cancellationToken).ConfigureAwait(false);
             return Result.Success();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Failed to defer message to Azure Service Bus destination '{Destination}'", destination);
+            var sanitized = SecretRedactor.Sanitize(ex.Message);
+            AzureServiceBusLog.DeferFailed(_logger, ex, destination);
             return Result.Failure(Error.Failure(
                 code: "AzureServiceBus.DeferFailed",
-                description: $"Failed to defer message to '{destination}': {ex.Message}"));
+                description: $"Failed to defer message to '{destination}': {sanitized}"));
         }
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="messageHandler"/> or <paramref name="options"/> is <see langword="null"/></exception>
-    /// <exception cref="ObjectDisposedException">The transport has been disposed</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="messageHandler"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The transport has been disposed.</exception>
     public async ValueTask<Result> SubscribeAsync(
         string destination,
         Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>> messageHandler,
@@ -230,14 +328,27 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
             {
                 MaxConcurrentCalls = Math.Max(1, options.MaxConcurrency),
                 PrefetchCount = Math.Max(0, options.PrefetchCount),
-                AutoCompleteMessages = false
+                AutoCompleteMessages = false,
+                MaxAutoLockRenewalDuration = _options.MaxAutoLockRenewalDuration
             };
 
-            var processor = _client.CreateProcessor(destination, processorOptions);
+            ServiceBusProcessor processor;
+            if (TrySplitTopicSubscription(destination, out var topicName, out var inlineSubName))
+            {
+                processor = _client.CreateProcessor(topicName, inlineSubName, processorOptions);
+            }
+            else if (!string.IsNullOrWhiteSpace(_options.SubscriptionName))
+            {
+                processor = _client.CreateProcessor(destination, _options.SubscriptionName, processorOptions);
+            }
+            else
+            {
+                processor = _client.CreateProcessor(destination, processorOptions);
+            }
 
             processor.ProcessMessageAsync += async args =>
             {
-                var headers = new Dictionary<string, string>();
+                var headers = new Dictionary<string, string>(StringComparer.Ordinal);
                 if (args.Message.ApplicationProperties is not null)
                 {
                     foreach (var pair in args.Message.ApplicationProperties)
@@ -249,8 +360,14 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
                 headers.TryGetValue("traceparent", out var traceParent);
                 headers.TryGetValue("causation-id", out var causationId);
                 headers.TryGetValue("tenant-id", out var tenantId);
-                var partitionKey = args.Message.PartitionKey ?? (headers.TryGetValue("partition-key", out var pk) ? pk : null);
-                var schemaVersion = headers.TryGetValue("schema-version", out var sVer) && int.TryParse(sVer, out var parsedVer) ? parsedVer : 1;
+                var partitionKey = args.Message.PartitionKey
+                    ?? args.Message.SessionId
+                    ?? (headers.TryGetValue("partition-key", out var pk) ? pk : null);
+                var schemaVersion = headers.TryGetValue("schema-version", out var sVer) &&
+                    int.TryParse(sVer, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedVer) &&
+                    parsedVer > 0
+                    ? parsedVer
+                    : 1;
 
                 var meta = new TransportMessageMetadata(
                     MessageId: args.Message.MessageId ?? Guid.NewGuid().ToString("N"),
@@ -265,46 +382,57 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
                     SchemaVersion: schemaVersion,
                     Headers: headers);
 
-                var ackResult = await messageHandler(args.Message.Body.ToMemory(), meta, args.CancellationToken);
+                var ackResult = await messageHandler(args.Message.Body.ToMemory(), meta, args.CancellationToken).ConfigureAwait(false);
 
-                switch (ackResult)
+                try
                 {
-                    case TransportAckResult.Ack:
-                        await args.CompleteMessageAsync(args.Message, args.CancellationToken);
-                        break;
-                    case TransportAckResult.NackRequeue:
-                        await args.AbandonMessageAsync(args.Message, null, args.CancellationToken);
-                        break;
-                    default:
-                        await args.DeadLetterMessageAsync(args.Message, "ProcessingError", "Message processing rejected by handler.", args.CancellationToken);
-                        break;
+                    switch (ackResult)
+                    {
+                        case TransportAckResult.Ack:
+                            await args.CompleteMessageAsync(args.Message, args.CancellationToken).ConfigureAwait(false);
+                            break;
+                        case TransportAckResult.NackRequeue:
+                            await args.AbandonMessageAsync(args.Message, null, args.CancellationToken).ConfigureAwait(false);
+                            break;
+                        default:
+                            await args.DeadLetterMessageAsync(args.Message, "ProcessingError", "Message processing rejected by handler.", args.CancellationToken).ConfigureAwait(false);
+                            break;
+                    }
+                }
+                catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessageLockLost)
+                {
+                    AzureServiceBusLog.PeekLockExpired(_logger, ex, meta.MessageId, destination, ackResult);
                 }
             };
 
             processor.ProcessErrorAsync += args =>
             {
-                _logger.LogError(args.Exception, "Azure Service Bus processor error for destination '{Destination}': {ErrorSource}", destination, args.ErrorSource);
+                AzureServiceBusLog.ProcessorError(_logger, args.Exception, destination, args.ErrorSource);
                 return Task.CompletedTask;
             };
 
-            await processor.StartProcessingAsync(cancellationToken);
+            await processor.StartProcessingAsync(cancellationToken).ConfigureAwait(false);
             _processors[destination] = processor;
 
             return Result.Success();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Failed to subscribe to Azure Service Bus destination '{Destination}'", destination);
+            var sanitized = SecretRedactor.Sanitize(ex.Message);
+            AzureServiceBusLog.SubscribeFailed(_logger, ex, destination);
             return Result.Failure(Error.Failure(
                 code: "AzureServiceBus.SubscribeFailed",
-                description: $"Failed to subscribe to '{destination}': {ex.Message}"));
+                description: $"Failed to subscribe to '{destination}': {sanitized}"));
         }
     }
 
     /// <summary>
-    /// Asynchronously releases the resources used by this instance.
+    /// Asynchronously stops active Service Bus processors, disposes senders, and closes the underlying <see cref="ServiceBusClient"/>.
     /// </summary>
-    /// <returns>A value task representing the asynchronous disposal operation.</returns>
+    /// <remarks>
+    /// Calling this method multiple times is safe and idempotent; subsequent calls after disposal complete immediately.
+    /// </remarks>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous disposal operation.</returns>
     public async ValueTask DisposeAsync()
     {
         if (_disposed)
@@ -314,25 +442,30 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
 
         _disposed = true;
 
-        foreach (var processor in _processors.Values)
-        {
-            await processor.StopProcessingAsync();
-            await processor.DisposeAsync();
-        }
+        var processors = _processors.Values.ToArray();
         _processors.Clear();
-
-        foreach (var sender in _senders.Values)
+        foreach (var processor in processors)
         {
-            await sender.DisposeAsync();
+            await processor.StopProcessingAsync().ConfigureAwait(false);
+            await processor.DisposeAsync().ConfigureAwait(false);
         }
-        _senders.Clear();
 
-        await _client.DisposeAsync();
+        var senders = _senders.Values.ToArray();
+        _senders.Clear();
+        foreach (var sender in senders)
+        {
+            await sender.DisposeAsync().ConfigureAwait(false);
+        }
+
+        await _client.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Releases the resources used by this instance.
+    /// Initiates asynchronous disposal of processors, senders, and the <see cref="ServiceBusClient"/> without blocking the calling thread.
     /// </summary>
+    /// <remarks>
+    /// Calling this method multiple times is safe and idempotent; prefer <see cref="DisposeAsync"/> when awaiting shutdown completion is required.
+    /// </remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -341,19 +474,49 @@ public sealed class AzureServiceBusMessageTransport : IDeferableMessageTransport
         }
 
         _disposed = true;
-        foreach (var processor in _processors.Values)
-        {
-            _ = processor.DisposeAsync();
-        }
+
+        var processors = _processors.Values.ToArray();
         _processors.Clear();
 
-        foreach (var sender in _senders.Values)
-        {
-            _ = sender.DisposeAsync();
-        }
+        var senders = _senders.Values.ToArray();
         _senders.Clear();
 
-        _ = _client.DisposeAsync();
+        _ = DisposeOrderedAsync(processors, senders, _client);
+    }
+
+    private static async Task DisposeOrderedAsync(
+        ServiceBusProcessor[] processors,
+        ServiceBusSender[] senders,
+        ServiceBusClient client)
+    {
+        foreach (var processor in processors)
+        {
+            try
+            {
+                await processor.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        foreach (var sender in senders)
+        {
+            try
+            {
+                await sender.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        try
+        {
+            await client.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
     }
 }
-

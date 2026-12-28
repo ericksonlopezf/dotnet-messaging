@@ -5,6 +5,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Messaging.Transport.AzureServiceBus;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 /// <summary>
 /// Provides extension methods for configuring Azure Service Bus transport in an <see cref="IServiceCollection"/>.
@@ -17,7 +18,7 @@ public static class AzureServiceBusMessagingServiceCollectionExtensions
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configure">The delegate to configure Azure Service Bus transport options, if specified.</param>
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddAzureServiceBusMessagingTransport(
         this IServiceCollection services,
         Action<AzureServiceBusTransportOptions>? configure = null)
@@ -32,9 +33,17 @@ public static class AzureServiceBusMessagingServiceCollectionExtensions
             services.Configure(configure);
         }
 
-        services.AddSingleton<IMessageTransport, AzureServiceBusMessageTransport>();
+        services.RemoveAll<IMessageTransport>();
+        services.RemoveAll<IBatchMessageTransport>();
+        services.RemoveAll<IDeferableMessageTransport>();
+        services.RemoveAll<ITransportReadinessCheck>();
+        services.RemoveAll<AzureServiceBusMessageTransport>();
+
+        services.AddSingleton<AzureServiceBusMessageTransport>();
+        services.AddSingleton<IMessageTransport>(static sp => sp.GetRequiredService<AzureServiceBusMessageTransport>());
+        services.AddSingleton<IBatchMessageTransport>(static sp => sp.GetRequiredService<AzureServiceBusMessageTransport>());
+        services.AddSingleton<IDeferableMessageTransport>(static sp => sp.GetRequiredService<AzureServiceBusMessageTransport>());
+        services.AddSingleton<ITransportReadinessCheck>(static sp => sp.GetRequiredService<AzureServiceBusMessageTransport>());
         return services;
     }
 }
-
-

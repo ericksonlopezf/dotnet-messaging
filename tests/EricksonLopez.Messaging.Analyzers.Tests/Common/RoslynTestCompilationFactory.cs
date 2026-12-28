@@ -10,14 +10,12 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace EricksonLopez.Messaging.Analyzers.Tests.Common;
 
-/// <summary>
-/// Centralized factory for creating CSharp compilations with standard metadata references for Analyzer tests.
-/// </summary>
 public static class RoslynTestCompilationFactory
 {
     private static readonly MetadataReference[] StandardReferences = new[]
     {
         MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+        MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
         MetadataReference.CreateFromFile(typeof(IMessage).Assembly.Location),
         MetadataReference.CreateFromFile(typeof(MessageTypeAttribute).Assembly.Location),
         MetadataReference.CreateFromFile(typeof(EricksonLopez.Result.Result).Assembly.Location),
@@ -27,9 +25,6 @@ public static class RoslynTestCompilationFactory
         MetadataReference.CreateFromFile(typeof(Microsoft.Extensions.DependencyInjection.IServiceCollection).Assembly.Location)
     };
 
-    /// <summary>
-    /// Creates a compilation for the specified source code.
-    /// </summary>
     public static CSharpCompilation CreateCompilation(string source, string assemblyName = "TestCompilation")
     {
         var normalizedSource = source;

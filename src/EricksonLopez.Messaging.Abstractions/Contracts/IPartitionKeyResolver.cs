@@ -7,7 +7,7 @@ namespace EricksonLopez.Messaging.Contracts;
 /// Provides a mechanism to extract partition keys from messages without using reflection.
 /// </summary>
 /// <remarks>
-/// This interface is typically implemented via source generators for Native AOT compatibility.
+/// Implementations are typically emitted by source generators for Native AOT compatibility.
 /// </remarks>
 public interface IPartitionKeyResolver
 {

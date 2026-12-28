@@ -49,7 +49,7 @@ public sealed class OrderPlacedUpcaster : IMessageUpcaster<OrderPlacedEventV1, O
         return new OrderPlacedEventV2(
             OrderId: oldMessage.OrderId,
             OrderNumber: oldMessage.OrderNumber,
-            TotalAmount: oldMessage.TotalAmount,
+            Amount: oldMessage.Amount,
             Currency: "USD",
             Channel: "Web");
     }
@@ -73,7 +73,7 @@ Execute deterministic, high-speed integration tests without running Docker conta
 
 ```csharp
 [Fact]
-public async Task Should_Publish_And_Consume_Message()
+public async Task PublishAndSubscribe_ValidMessage_TracksPublishedAndConsumed()
 {
     await using var harness = new InMemoryTestHarness();
 
@@ -89,7 +89,8 @@ public async Task Should_Publish_And_Consume_Message()
     // Subscribe and verify consumption
     await harness.SubscribeAsync(
         "orders.placed.v1",
-        (bytes, meta, ct) => ValueTask.FromResult(TransportAckResult.Ack));
+        (bytes, meta, ct) => ValueTask.FromResult(TransportAckResult.Ack),
+        new TransportSubscriptionOptions());
 
     Assert.True(harness.ConsumedMessages.AnySucceeded("orders.placed.v1"));
 }

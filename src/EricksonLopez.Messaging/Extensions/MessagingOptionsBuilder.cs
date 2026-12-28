@@ -2,14 +2,14 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-
-namespace EricksonLopez.Messaging.Extensions;
-
 using EricksonLopez.Messaging.Contracts;
 using EricksonLopez.Messaging.Dispatch;
 using EricksonLopez.Messaging.Middleware;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.ObjectPool;
+
+namespace EricksonLopez.Messaging.Extensions;
 
 /// <summary>
 /// Provides a fluent configuration builder for messaging middleware and options.
@@ -25,9 +25,10 @@ public sealed class MessagingOptionsBuilder
     /// Initializes a new instance of the <see cref="MessagingOptionsBuilder"/> class with the specified service collection.
     /// </summary>
     /// <param name="services">The service collection instance to configure.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public MessagingOptionsBuilder(IServiceCollection services)
     {
-        Services = services;
+        Services = services ?? throw new ArgumentNullException(nameof(services));
     }
 
     /// <summary>
@@ -45,6 +46,7 @@ public sealed class MessagingOptionsBuilder
 
     /// <summary>
     /// Adds retry middleware with exponential backoff and full-jitter randomization to the message processing pipeline.
+    /// Calling this method multiple times replaces the previous <see cref="RetryMiddleware"/> registration so retries do not multiply accidentally across modules.
     /// </summary>
     /// <param name="configure">The delegate to configure retry options including maximum attempts, initial delay, and time provider, if specified.</param>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
@@ -52,7 +54,19 @@ public sealed class MessagingOptionsBuilder
     {
         var options = new RetryOptions();
         configure?.Invoke(options);
-        Services.AddSingleton<IMessageMiddleware>(_ => new RetryMiddleware(options));
+        var instance = new RetryMiddleware(options);
+
+        for (int i = Services.Count - 1; i >= 0; i--)
+        {
+            var descriptor = Services[i];
+            if (descriptor.ServiceType == typeof(IMessageMiddleware) &&
+                (descriptor.ImplementationType == typeof(RetryMiddleware) || descriptor.ImplementationInstance is RetryMiddleware))
+            {
+                Services.RemoveAt(i);
+            }
+        }
+
+        Services.AddSingleton<IMessageMiddleware>(instance);
         return this;
     }
 
@@ -61,22 +75,9 @@ public sealed class MessagingOptionsBuilder
     /// <see cref="EricksonLopez.Result.Result"/> failures, preventing raw exceptions from escaping the pipeline.
     /// </summary>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
-    /// <remarks>
-    /// <see cref="ExceptionHandlingMiddleware"/> is already registered in the default pipeline by <c>AddMessaging()</c>.
-    /// Use this method when building a custom pipeline without the defaults, or when you need to control
-    /// the position of exception handling relative to other middlewares.
-    /// <para>
-    /// This method is idempotent: calling it multiple times or in combination with the default pipeline
-    /// will not register duplicate middleware instances. Only a single <see cref="ExceptionHandlingMiddleware"/>
-    /// will be present in the resolved pipeline.
-    /// </para>
-    /// </remarks>
     public MessagingOptionsBuilder AddExceptionHandling()
     {
-        if (!Services.Any(d => d.ServiceType == typeof(IMessageMiddleware) && d.ImplementationType == typeof(ExceptionHandlingMiddleware)))
-        {
-            Services.AddSingleton<IMessageMiddleware, ExceptionHandlingMiddleware>();
-        }
+        AddIdempotentMiddleware<ExceptionHandlingMiddleware>();
         return this;
     }
 
@@ -84,21 +85,9 @@ public sealed class MessagingOptionsBuilder
     /// Adds structured logging middleware that records message processing events with full context correlation.
     /// </summary>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
-    /// <remarks>
-    /// <see cref="LoggingMiddleware"/> is already registered in the default pipeline by <c>AddMessaging()</c>.
-    /// Use this method when building a custom pipeline without the defaults, or when you need to control
-    /// the position of logging relative to other middlewares.
-    /// <para>
-    /// This method is idempotent: calling it multiple times or in combination with the default pipeline
-    /// will not register duplicate middleware instances.
-    /// </para>
-    /// </remarks>
     public MessagingOptionsBuilder AddLogging()
     {
-        if (!Services.Any(d => d.ServiceType == typeof(IMessageMiddleware) && d.ImplementationType == typeof(LoggingMiddleware)))
-        {
-            Services.AddSingleton<IMessageMiddleware, LoggingMiddleware>();
-        }
+        AddIdempotentMiddleware<LoggingMiddleware>();
         return this;
     }
 
@@ -107,26 +96,15 @@ public sealed class MessagingOptionsBuilder
     /// across messaging operations.
     /// </summary>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
-    /// <remarks>
-    /// <see cref="TracingMiddleware"/> is already registered in the default pipeline by <c>AddMessaging()</c>.
-    /// Use this method when building a custom pipeline without the defaults, or when you need to control
-    /// the position of tracing relative to other middlewares.
-    /// <para>
-    /// This method is idempotent: calling it multiple times or in combination with the default pipeline
-    /// will not register duplicate middleware instances.
-    /// </para>
-    /// </remarks>
     public MessagingOptionsBuilder AddTracing()
     {
-        if (!Services.Any(d => d.ServiceType == typeof(IMessageMiddleware) && d.ImplementationType == typeof(TracingMiddleware)))
-        {
-            Services.AddSingleton<IMessageMiddleware, TracingMiddleware>();
-        }
+        AddIdempotentMiddleware<TracingMiddleware>();
         return this;
     }
 
     /// <summary>
     /// Adds circuit breaker resilience middleware to the message processing pipeline.
+    /// Repeated calls do not duplicate the middleware registration.
     /// </summary>
     /// <param name="configure">The delegate to configure circuit breaker options, if specified.</param>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
@@ -136,24 +114,27 @@ public sealed class MessagingOptionsBuilder
         {
             Services.Configure(configure);
         }
-        Services.AddSingleton<IMessageMiddleware, CircuitBreakerMiddleware>();
+
+        AddIdempotentMiddleware<CircuitBreakerMiddleware>();
         return this;
     }
 
     /// <summary>
     /// Adds handler execution timeout middleware to the message processing pipeline using an explicit timeout duration.
+    /// Repeated calls do not duplicate the middleware registration.
     /// </summary>
     /// <param name="timeout">The maximum allowed execution duration per message. Must be a positive, finite duration.</param>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
     public MessagingOptionsBuilder AddHandlerTimeout(TimeSpan timeout)
     {
         Services.Configure<HandlerTimeoutOptions>(opts => opts.Timeout = timeout);
-        Services.AddSingleton<IMessageMiddleware, HandlerTimeoutMiddleware>();
+        AddIdempotentMiddleware<HandlerTimeoutMiddleware>();
         return this;
     }
 
     /// <summary>
     /// Adds handler execution timeout middleware to the message processing pipeline using a configuration delegate.
+    /// Repeated calls do not duplicate the middleware registration.
     /// </summary>
     /// <param name="configure">The delegate to configure <see cref="HandlerTimeoutOptions"/> with custom timeout and time provider settings, if specified.</param>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
@@ -163,22 +144,25 @@ public sealed class MessagingOptionsBuilder
         {
             Services.Configure(configure);
         }
-        Services.AddSingleton<IMessageMiddleware, HandlerTimeoutMiddleware>();
+
+        AddIdempotentMiddleware<HandlerTimeoutMiddleware>();
         return this;
     }
 
     /// <summary>
     /// Adds message schema upcasting middleware to automatically upgrade legacy message schemas.
+    /// Repeated calls do not duplicate the middleware registration.
     /// </summary>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
     public MessagingOptionsBuilder AddUpcasting()
     {
-        Services.AddSingleton<IMessageMiddleware, MessageUpcastingMiddleware>();
+        AddIdempotentMiddleware<MessageUpcastingMiddleware>();
         return this;
     }
 
     /// <summary>
     /// Adds message deduplication middleware to prevent repeated execution of duplicate messages based on message identity.
+    /// Repeated calls do not duplicate the middleware registration.
     /// </summary>
     /// <param name="configure">The delegate to configure deduplication options including retention duration, if specified.</param>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
@@ -188,8 +172,9 @@ public sealed class MessagingOptionsBuilder
         {
             Services.Configure(configure);
         }
+
         Services.TryAddSingleton<IMessageDeduplicationStore, InMemoryMessageDeduplicationStore>();
-        Services.AddSingleton<IMessageMiddleware, MessageDeduplicationMiddleware>();
+        AddIdempotentMiddleware<MessageDeduplicationMiddleware>();
         return this;
     }
 
@@ -198,11 +183,34 @@ public sealed class MessagingOptionsBuilder
     /// </summary>
     /// <param name="configure">The delegate to configure <see cref="MessageConsumerOptions"/>.</param>
     /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="configure"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="configure"/> is <see langword="null"/>.</exception>
     public MessagingOptionsBuilder ConfigureConsumer(Action<MessageConsumerOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
         Services.Configure(configure);
         return this;
+    }
+
+    /// <summary>
+    /// Enables high-performance object pooling for <see cref="MessageContext"/> instances to eliminate allocations during message dispatch.
+    /// </summary>
+    /// <param name="maximumRetained">The maximum number of pooled message context instances to retain in memory. Defaults to 1024.</param>
+    /// <returns>The current <see cref="MessagingOptionsBuilder"/> instance.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumRetained"/> is less than or equal to zero.</exception>
+    public MessagingOptionsBuilder EnableMessageContextPooling(int maximumRetained = 1024)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumRetained);
+        Services.TryAddSingleton<ObjectPool<MessageContext>>(_ =>
+            new DefaultObjectPool<MessageContext>(new MessageContextPooledObjectPolicy(), maximumRetained));
+        return this;
+    }
+
+    private void AddIdempotentMiddleware<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TMiddleware>()
+        where TMiddleware : class, IMessageMiddleware
+    {
+        if (!Services.Any(d => d.ServiceType == typeof(IMessageMiddleware) && d.ImplementationType == typeof(TMiddleware)))
+        {
+            Services.AddSingleton<IMessageMiddleware, TMiddleware>();
+        }
     }
 }

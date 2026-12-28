@@ -7,7 +7,7 @@ Thank you for your interest in contributing to `EricksonLopez.Messaging`. This d
 ## Prerequisites
 
 - **.NET SDK**: `.NET 10.0 SDK` (pinned to `10.0.100` via `global.json` with `rollForward: latestFeature`). Ensure your local SDK matches `10.0.x` as set in `global.json` and CI workflows.
-- **C# Language Version**: `latest` (resolves to **C# 13** when targeting `net10.0`), as set in `Directory.Build.props`.
+- **C# Language Version**: `14.0` (**C# 14** on pure `net10.0` LTS), explicitly pinned in `Directory.Build.props`.
 - **Node.js**: `18.x+` (required for Stryker gate validation scripts in `scripts/`).
 - **Docker**: (Optional) For running local broker integration tests (RabbitMQ, Kafka, LocalStack).
 - **IDE**: Visual Studio 2022 (v17.12+), JetBrains Rider 2024.3+, or Visual Studio Code with the C# Dev Kit.
@@ -44,7 +44,7 @@ dotnet test --filter "Category=Integration"
 
 ### 3. Run Mutation Testing (Stryker.NET)
 
-Stryker mutation testing runs across all 11 packages to ensure high test determinism.
+Stryker mutation testing runs across all 12 packages to ensure high test determinism.
 
 ```bash
 # Install dotnet-stryker globally if not already installed
@@ -63,6 +63,7 @@ dotnet stryker --config-file stryker-awssqs-config.json
 dotnet stryker --config-file stryker-kafka-config.json
 dotnet stryker --config-file stryker-opentelemetry-config.json
 dotnet stryker --config-file stryker-events-config.json
+dotnet stryker --config-file stryker-idempotency-config.json
 dotnet stryker --config-file stryker-testing-config.json
 ```
 
@@ -141,7 +142,7 @@ Before submitting a PR, verify:
 
 - [ ] Code builds cleanly with `dotnet build EricksonLopez.Messaging.slnx --configuration Release -p:TreatWarningsAsErrors=true`.
 - [ ] All automated tests pass with `dotnet test EricksonLopez.Messaging.slnx --configuration Release`.
-- [ ] `dotnet pack` generates all 11 `.nupkg` packages without warnings or errors.
+- [ ] `dotnet pack` generates all 12 `.nupkg` packages without warnings or errors.
 - [ ] New or modified code is covered by unit/integration tests (100% target).
 - [ ] Stryker mutation testing satisfies the threshold gate ($\ge 95\%$).
 - [ ] Benchmark regression gate verified (0 B allocation invariant, $\le 5\%$ latency regression).

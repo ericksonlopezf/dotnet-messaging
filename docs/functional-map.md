@@ -1,136 +1,122 @@
-# Functional Map & Layer Architecture — EricksonLopez.Messaging
+﻿# Invariant-Driven Functional Map — EricksonLopez.Messaging (Archetype III)
 
-This document specifies the end-to-end functional map and layer transition architecture of `EricksonLopez.Messaging`. It models how all components interact across the publishing, dispatching, consuming, resilience, and lifecycle workflows.
+This document defines the end-to-end Archetype III (Async Messaging, Distributed Event Relay & Consumer Pipeline) functional transitions, formal invariant axes, and per-stage contracts for `EricksonLopez.Messaging`, synchronized with [`docs/showcase/functional-map.md`](showcase/functional-map.md) and [`docs/showcase/api-inventory.md`](showcase/api-inventory.md).
 
 ---
 
-## 1. End-to-End Functional Architecture Map
+## 1. Archetype III End-to-End Flow (Mermaid 12)
 
 ```mermaid
 flowchart TD
-    subgraph AppLayer["1. Application & Ingress Layer"]
-        App[Application Code] -->|"PublishAsync / SendAsync / Batch"| Pub[IMessagePublisher / MessagePublisher]
-        Events[In-Process Domain Event] -->|"IEventPublisher.PublishAsync"| EvPub[MessagingEventPublisher]
-        EvPub --> Pub
+    subgraph S1["1. Command and Event Ingress"]
+        App["Application Code"] -->|"PublishAsync() / SendAsync() / Batch"| Pub["IMessagePublisher / MessagePublisher"]
+        Ev["IEvent / EventEnvelope&lt;TEvent&gt;"] -->|"IEventPublisher.PublishAsync()"| EvPub["MessagingEventPublisher"]
+        EvPub -->|"IMessagePublisher.PublishAsync()"| Pub
     end
 
-    subgraph SerializationLayer["2. Serialization & Partitioning Layer"]
-        Pub -->|"Serialize<T>(message, writer)"| Ser[IMessageSerializer / NativeAotJsonSerializer]
-        Ser -->|"ReadOnlyMemory<byte>"| Pub
-        Resolver[IPartitionKeyResolver / [PartitionKey]] -->|"Resolve(message)"| PartKey[Resolved Partition Key]
-        PartKey --> Pub
+    subgraph S2["2. Serialization, Sanitization & Partitioning"]
+        Pub -->|"Serialize&lt;T&gt;(msg, writer)"| Ser["IMessageSerializer / NativeAotJsonSerializer"]
+        Pub -->|"Resolve&lt;T&gt;(message)"| Part["IPartitionKeyResolver / PartitionKeyAttribute"]
+        Pub -->|"SanitizeAndSnapshot()"| Meta["TransportMessageMetadata (UUIDv7 + TraceParent)"]
     end
 
-    subgraph TransportPublish["3. Transport Outbound Layer (Publishing)"]
-        Pub -->|"PublishRawAsync / PublishBatchRawAsync"| TransOut[IMessageTransport / IBatchMessageTransport]
-        Pub -->|"DeferRawAsync (Scheduled Delivery)"| DeferOut[IDeferableMessageTransport]
-        TransOut --> Broker[(Message Broker:\nRabbitMQ / Kafka / Azure SB / AWS SQS / InMemory)]
+    subgraph S3["3. Outbound Transport Publication"]
+        Meta -->|"PublishRawAsync()"| TransOut["IMessageTransport"]
+        Meta -->|"PublishBatchRawAsync()"| BatchOut["IBatchMessageTransport"]
+        Meta -->|"DeferRawAsync(delay)"| DeferOut["IDeferableMessageTransport"]
+        TransOut --> Broker["Broker: InMemory / RabbitMQ / Kafka / Azure SB / AWS SQS"]
+        BatchOut --> Broker
         DeferOut --> Broker
     end
 
-    subgraph TransportConsumer["4. Transport Inbound & Subscription Layer"]
-        Broker -->|"Delivery callback with payload + metadata"| TransIn[IMessageTransport.SubscribeAsync callback]
-        TransIn -->|"Increment in-flight counter"| Con[IMessageConsumer / MessageConsumer]
-        HostSvc[MessagingConsumerHostedService] -->|"StartAsync / StopAsync"| Con
+    subgraph S4["4. Consumer Subscription & Backpressure"]
+        HostSvc["MessagingConsumerHostedService"] -->|"StartAsync()"| Con["MessageConsumer"]
+        Broker -->|"SubscribeAsync() callback"| Con
+        Con -->|"CheckReadinessAsync()"| Ready["ITransportReadinessCheck"]
     end
 
-    subgraph PersistenceDeduplication["5. Idempotency & Deduplication Layer"]
-        Con -->|"TryAcquireAsync(messageId, expiration)"| DedupStore[IMessageDeduplicationStore / InMemoryMessageDeduplicationStore]
-        DedupStore -->|"Acquired = False → Duplicate"| Skip[Silent Ack / Duplicate Discard]
-        DedupStore -->|"Acquired = True → Proceed"| PipeIn[Processing Pipeline]
+    subgraph S5["5. Idempotency & Claim Fencing"]
+        Con -->|"TryAcquireClaimAsync(msgId, tenant, scope)"| Idemp["IMessageIdempotencyLifecycleStore"]
+        Idemp -->|"CompletedDuplicate"| Skip["Ack & Suppress Duplicate"]
+        Idemp -->|"InFlightConflict (RejectInFlightDuplicates)"| Defer["NackRequeue Conflict"]
+        Idemp -->|"Acquired (OwnerToken)"| Pipe["MiddlewarePipeline"]
     end
 
-    subgraph ProcessingPipeline["6. Interceptor Pipeline (Middleware Chain)"]
-        PipeIn --> Exc[ExceptionHandlingMiddleware\nConverts unhandled exceptions into Result.Failure]
-        Exc --> Trace[TracingMiddleware\nInjects Activity and W3C traceparent]
-        Trace --> Log[LoggingMiddleware\nLogs start, finish, and elapsed ms]
-        Log --> DedupMid[MessageDeduplicationMiddleware]
-        DedupMid --> CB[CircuitBreakerMiddleware\nFast-fails if breaker state is Open]
-        CB --> Ret[RetryMiddleware\nExponential backoff + full jitter]
-        Ret --> TOut[HandlerTimeoutMiddleware\nExecution deadline via CancellationToken]
-        TOut --> Up[MessageUpcastingMiddleware\nTransforms legacy schemas V1 → V2]
-        Up --> CustMid[Custom Middlewares\ne.g., AuditMiddleware]
+    subgraph S6["6. Russian-Doll Interceptor Pipeline"]
+        Pipe --> M1["ExceptionHandlingMiddleware"]
+        M1 --> M2["TracingMiddleware"]
+        M2 --> M3["LoggingMiddleware"]
+        M3 --> M4["MessageDeduplicationMiddleware"]
+        M4 --> M5["CircuitBreakerMiddleware"]
+        M5 --> M6["RetryMiddleware"]
+        M6 --> M7["HandlerTimeoutMiddleware"]
+        M7 --> M8["MessageUpcastingMiddleware"]
     end
 
-    subgraph DispatchLayer["7. Strongly-Typed Dispatch Layer"]
-        CustMid -->|"DispatchAsync(messageType, payload, metadata)"| Disp[IMessageDispatcher / DefaultMessageDispatcher]
-        Disp -->|"CreateScope()"| Scope[IServiceScope (Scoped DI)]
-        Scope -->|"Resolve IMessageHandler<T>"| Handler["IMessageHandler<TMessage>"]
-        Handler -->|"HandleAsync(msg, context, ct)"| BizResult[ValueTask<Result>]
+    subgraph S7["7. Scoped Dispatch & Functional Result"]
+        M8 -->|"DispatchAsync()"| Disp["DefaultMessageDispatcher"]
+        Disp -->|"CreateScope()"| Scope["IServiceScope"]
+        Scope -->|"HandleAsync(msg, ctx, ct)"| Handler["IMessageHandler&lt;TMessage&gt;"]
+        Handler -->|"ValueTask&lt;Result&gt;"| Outcome["Result (Success or Error)"]
     end
 
-    subgraph ConfirmationLayer["8. Acknowledgement & Confirmation Layer"]
-        BizResult -->|"Result.Success"| AckSuccess[TransportAckResult.Ack]
-        BizResult -->|"Result.Failure (transient)"| AckRetry[TransportAckResult.NackRequeue]
-        BizResult -->|"Result.Failure (fatal/poison)"| AckDeadLetter[TransportAckResult.DeadLetter]
-        AckDeadLetter --> DLQ[IDeadLetterQueue.ForwardToDeadLetterAsync]
-        AckSuccess --> BrokerCommit[Broker Confirmation / Commit Offset]
-        AckRetry --> BrokerCommit
-        AckDeadLetter --> BrokerCommit
-    end
-
-    subgraph CleanupLayer["9. Graceful Shutdown & Cleanup Layer"]
-        Con -->|"DrainInFlightMessagesAsync"| Drain[Wait until inFlight == 0]
-        Drain --> Dispose[DisposeAsync on transports, channels, and stores]
+    subgraph S8["8. Confirmation, DLQ & Graceful Drain"]
+        Outcome -->|"Result.IsSuccess"| Ack["TransportAckResult.Ack"]
+        Outcome -->|"Transient / Cancelled / Open"| Nack["TransportAckResult.NackRequeue"]
+        Outcome -->|"Fatal / Validation + DLQ"| Dlq["IDeadLetterQueue -> DeadLetter"]
+        HostSvc -->|"StopReceivingAsync() + DrainInFlightMessagesAsync()"| Drain["Wait inFlight == 0 -> DisposeAsync()"]
     end
 ```
 
 ---
 
-## 2. Detailed Layer Transitions
+## 2. Five Formal Invariant Axes
 
-### Transition 1: Application Ingress → Serialization & Metadata
-1. The application invokes `IMessagePublisher.PublishAsync(message, options)` or `SendAsync(message, destination, options)`.
-2. If the message originates from `EricksonLopez.Events.Contracts.IEventPublisher`, `MessagingEventPublisher` intercepts the domain event and resolves its destination via `MessagingEventsOptions.DestinationResolver` (falling back to `[MessageType]`).
-3. The publisher determines the partition key: it evaluates any registered `IPartitionKeyResolver` implementations in DI; if none match, it inspects properties decorated with `[PartitionKey]`.
-4. The publisher invokes `NativeAotJsonSerializer` (or a custom `IMessageSerializer`) to serialize the message payload into a `ReadOnlyMemory<byte>` buffer without dynamic heap allocations.
-5. An immutable `TransportMessageMetadata` record is synthesized, capturing `MessageId` (UUID v4), `MessageType`, `CorrelationId`, `CausationId`, `Timestamp` (UTC), `TenantId`, `PartitionKey`, and W3C distributed trace headers (`traceparent`).
+### Axis A: Caller Preconditions
+1. **Non-Null Contracts & Valid Wire Identifiers**: `IMessagePublisher` rejects `null` messages (`ArgumentNullException`) and null/whitespace destination names (`ArgumentException`). All `IMessage` types must carry `[MessageType("...")]` (`ELMSG002`) with no control characters and unique identifiers within an assembly.
+2. **AOT Type Registration Precondition**: `NativeAotJsonSerializer` contains zero runtime reflection fallback (`DefaultJsonTypeInfoResolver` removed in `BC-006`). Callers must register every serialized type in a `JsonSerializerContext` (`ShowcaseJsonContext` or `GeneratedMessagingJsonSerializerContext`) via `IJsonTypeInfoResolver`.
+3. **Scoped Handler Registration Precondition**: Handlers must be registered with `Scoped` lifetime (`AddMessageHandler<T, H>()` or `AddGeneratedMessagingHandlers()`); `Singleton` and `Transient` registrations are compile-time errors (`ELMSG004`).
+4. **Header Anti-Spoofing Precondition**: User-supplied headers in `MessagePublishOptions.Headers` or `MessageSendOptions.Headers` are filtered through `ReservedMessageHeaders.SanitizeAndSnapshot(...)` so system envelope keys (`message-id`, `message-type`, `correlation-id`, `causation-id`, `tenant-id`, `traceparent`, `tracestate`, `partition-key`, `content-type`, `schema-version`, `message-timestamp`, `_elm_headers`) cannot be spoofed.
 
-### Transition 2: Serialization → Network Transport Layer (Publishing)
-1. If the transport implements `IBatchMessageTransport` and the caller invoked `PublishBatchAsync` or `SendBatchAsync`, messages are chunked and transmitted using `PublishBatchRawAsync`.
-2. If scheduled or delayed delivery is requested, the publisher checks for `IDeferableMessageTransport` support and invokes `DeferRawAsync(destination, payload, metadata, delay)`.
-3. For standard publications, `IMessageTransport.PublishRawAsync(destination, payload, metadata)` is invoked.
-4. The active transport driver (RabbitMQ, Kafka, Azure Service Bus, AWS SQS, or InMemory) maps framework metadata into native transport headers and transmits the frame across the network.
+### Axis B: Atomicity & Consistency Boundary
+1. **In-Memory vs Transactional Outbox Boundary (`ADR-004`, `ADR-011`)**: `EricksonLopez.Messaging` does not open database transactions or provide durable local outbox tables. Persistence atomicity with domain entity mutations is the responsibility of `EricksonLopez.Outbox` before invoking `IMessageTransport`.
+2. **Scoped Handler Execution Boundary**: `DefaultMessageDispatcher` creates a fresh `IServiceScope` per message (or per binding in multi-handler pub/sub fan-out), guaranteeing isolated `DbContext`/unit-of-work state per handler invocation.
+3. **Claim Fencing Boundary**: `IMessageIdempotencyLifecycleStore` pairs `OwnerToken` (UUIDv7) and `ConcurrencyVersion` inside `DeduplicationClaim`. `CompleteClaimAsync` and `ReleaseClaimAsync` fence transitions against matching owner tokens so expired workers cannot overwrite a newer worker's lease.
+4. **Kafka Offset Watermark Boundary**: `PartitionOffsetTracker` commits only monotonically contiguous watermarks (`highestCommittedOffset + 1`), preventing out-of-order concurrent task completions from skipping uncommitted lower offsets.
 
-### Transition 3: Transport → Consumer & Flow Control (Backpressure)
-1. On application host startup, `MessagingConsumerHostedService` invokes `IMessageConsumer.StartAsync(ct)`.
-2. `MessageConsumer` binds to all message destinations registered via `AddMessageHandler` by calling `IMessageTransport.SubscribeAsync`.
-3. The transport enforces `TransportSubscriptionOptions` (`MaxConcurrency`, `PrefetchCount`, `ConsumerGroup`).
-4. Upon receiving a message frame from the broker, the consumer atomically increments the active in-flight counter (`_inFlightMessages`).
-5. When `MessageConsumerOptions.MaxConcurrency` is configured, a `SemaphoreSlim` throttles maximum concurrent message executions.
+### Axis C: Failure Model (`Result`/`Error` vs Guard Exceptions)
+1. **Guard Exceptions at API Boundaries**: Invalid developer input (`ArgumentNullException`, `ArgumentException`, `ArgumentOutOfRangeException`, `ObjectDisposedException` on pooled `MessageContext`, `InvalidOperationException` on subscription failure or missing Azure Service Bus credentials) fails immediately via standard .NET guard exceptions.
+2. **Functional `ValueTask<Result>` on Operational & Domain Paths**: `IMessagePublisher`, `IMessageTransport`, `IMessageDispatcher`, `IMessageMiddleware`, `IDeadLetterQueue`, and `IMessageHandler<T>` return `ValueTask<Result>` (never exceptions for expected business rejections).
+3. **Error-to-Ack Translation**:
+   - `Result.Success()` -> `TransportAckResult.Ack` (plus `CompleteClaimAsync`).
+   - `Messaging.Cancelled`, `Messaging.CircuitBreaker.Open`, `Messaging.Deduplication.InFlightConflict`, or shutdown cancellation -> `TransportAckResult.NackRequeue`.
+   - `ErrorType.Validation` / `ErrorType.NotFound` -> routed to `IDeadLetterQueue` if registered (returning `CustomDeadLetterAckResult`, default `Ack`), or mapped to `NonRetryableFailureAckResult` (fallback `UnhandledFailureAckResult`).
+   - Unhandled exceptions inside middleware/handlers -> captured by `ExceptionHandlingMiddleware` / `DefaultMessageDispatcher` with `SecretRedactor.Sanitize(...)` applied to descriptions before logging or DLQ forwarding.
 
-### Transition 4: Consumer → State & Deduplication (Idempotency)
-1. Prior to handler invocation, if `MessageDeduplicationOptions.Enabled` is `true`, the consumer queries `IMessageDeduplicationStore.TryAcquireAsync(metadata.MessageId, expiration)`.
-2. If acquisition fails (duplicate lease detected), the consumer skips processing and immediately acknowledges (`TransportAckResult.Ack`) to discard the duplicate frame from the broker without re-executing side effects.
-3. If acquisition succeeds, execution proceeds into the middleware pipeline.
+### Axis D: Temporal Semantics
+1. **Deduplication Lease & Retention TTLs**: `MessageDeduplicationOptions.Expiration` governs in-flight lease duration and completed replay suppression in `InMemoryMessageDeduplicationStore`; `MessagingIdempotencyOptions.RetentionBuffer` extends durable record retention past the lease window in `IdempotencyStoreDeduplicationAdapter`.
+2. **Retry Exponential Backoff + Full Jitter**: `RetryMiddleware` computes delay as `Random.Shared.NextDouble() * min(MaxDelay, InitialDelay * 2^attempt)` via `TimeProvider`.
+3. **Circuit Breaker Sampling & Break Windows**: `CircuitBreakerOptions.SamplingDuration` bounds the failure observation window; `BreakDuration` governs transition from `Open` to `HalfOpen` via `TimeProvider`.
+4. **Handler Timeout Budget**: `HandlerTimeoutMiddleware` links a `TimeProvider`-backed timeout `CancellationTokenSource` (`HandlerTimeoutOptions.Timeout`) into `context.CancellationToken` and restores the original token in `finally`.
+5. **Deferred Delivery Delay**: `IDeferableMessageTransport.DeferRawAsync(..., delay, ct)` schedules delayed publication (`TimeProvider` timer in `InMemoryDeferredDeliveryCoordinator`; native `ScheduledEnqueueTime` in `AzureServiceBusMessageTransport`).
 
-### Transition 5: Interceptor Pipeline (Russian-Doll Execution Chain)
-1. `MiddlewarePipeline.BuildChain` assembles the pipeline in a deterministic sequence:
-   - `ExceptionHandlingMiddleware`: Catches unhandled exceptions and encapsulates them into `Result.Failure(Error.Unexpected)`.
-   - `TracingMiddleware`: Extracts the `traceparent` header from `metadata.TraceParent` and starts an OpenTelemetry `Activity`.
-   - `LoggingMiddleware`: Logs structured message execution events and measures duration with high-resolution timestamps.
-   - `CircuitBreakerMiddleware`: Evaluates circuit state; if `Open`, fast-fails immediately with `Result.Failure(Error.Failure("CircuitBreaker.Open"))`.
-   - `RetryMiddleware`: Re-executes the handler pipeline upon transient failures using exponential backoff with randomized Full Jitter.
-   - `HandlerTimeoutMiddleware`: Enforces a maximum execution deadline (`Timeout`) using linked cancellation tokens.
-   - `MessageUpcastingMiddleware`: Detects legacy message contracts (e.g., V1) and invokes the registered `IMessageUpcaster<TOld, TNew>` to upgrade the schema to the current version (e.g., V2).
-   - Custom Middlewares (e.g., `AuditMiddleware`, `TenantValidationMiddleware`): Intercept execution pre- and post-handler invocation.
+### Axis E: Safety & Liveness Guarantees Under Concurrency
+1. **Thread-Safe Synchronization (`System.Threading.Lock`)**: All shared mutable state in `DefaultMessageDispatcher`, `MessageConsumer`, `CircuitBreakerMiddleware`, `InMemoryMessageDeduplicationStore`, `PartitionOffsetTracker`, and `InMemoryTestHarness` uses .NET 10 `System.Threading.Lock` or `ConcurrentDictionary`.
+2. **Bounded Memory Safety**: `InMemoryMessageDeduplicationStore` enforces bounded LRU eviction (`DefaultMaxCapacity = 100_000`) and periodic timer cleanup; `InMemoryTransportOptions.ChannelCapacity` bounds channel queues with `BoundedChannelFullMode.Wait` backpressure; `ObjectPool<MessageContext>` bounds retained context objects (`maximumRetained = 1024`).
+3. **Partitioned Sequential Ordering**: `InMemoryPartitionRouter` hashes `PartitionKey` deterministically to a dedicated channel worker while round-robin balancing unkeyed messages.
+4. **Graceful Drain Liveness**: `MessagingConsumerHostedService.StopAsync` invokes `StopReceivingAsync()` then `DrainInFlightMessagesAsync(cancellationToken)`, awaiting `_inFlightCount == 0` via `TaskCompletionSource` before cancelling transport loops.
 
-### Transition 6: Strongly-Typed Dispatch → Scoped DI & Handler Invocation
-1. The terminal delegate of the pipeline invokes `IMessageDispatcher.DispatchAsync(messageType, payload, metadata)`.
-2. `DefaultMessageDispatcher` creates an isolated dependency injection scope (`IServiceScope`) via `IServiceScopeFactory.CreateScope()`.
-3. An ambient `MessageContext` is constructed containing scoped service provider access (`context.ServiceProvider`).
-4. The target `IMessageHandler<TMessage>` is resolved from the DI container.
-5. The handler executes: `handler.HandleAsync(message, context, cancellationToken)`, returning `ValueTask<Result>`.
+---
 
-### Transition 7: Result Evaluation → Acknowledgement & Dead-Letter Routing
-1. If the handler returns `Result.Success()`, the consumer signals `TransportAckResult.Ack` to the broker, removing the message from the queue and releasing broker resources.
-2. If the handler returns `Result.Failure()`:
-   - Transient errors signal `TransportAckResult.NackRequeue`, instructing the broker to redeliver according to native broker retry policies.
-   - Fatal errors (unrecoverable validation or corrupt data) or exhausted retries signal `TransportAckResult.DeadLetter`.
-   - When a custom `IDeadLetterQueue` is registered, the failure is dispatched to `ForwardToDeadLetterAsync` or `ForwardRawToDeadLetterAsync` with forensic metadata (`DeadLetterReason`).
+## 3. Per-Transition Contracts
 
-### Transition 8: Orderly Shutdown (Graceful Drain & Cleanup)
-1. Upon receiving an operating system shutdown signal (SIGTERM or `host.StopAsync`), `MessagingConsumerHostedService.StopAsync` triggers.
-2. It invokes `IMessageConsumer.StopReceivingAsync()` to immediately halt ingress of new messages from the broker.
-3. It invokes `IMessageConsumer.DrainInFlightMessagesAsync(ct)` to allow currently executing handlers a grace period until `_inFlightMessages == 0`.
-4. Once drained, network resources, connections, and background channels are safely disposed via `DisposeAsync()`.
+| Stage | Input Type | Responsible Component | Observable Mutation / Side Effect | Output Type |
+|---|---|---|---|---|
+| 1. Command / Event Ingress | `TMessage` or `TEvent` / `IEventEnvelope<TEvent>` | `MessagePublisher` or `MessagingEventPublisher` | Resolves `[MessageType]`, `DestinationResolver`, optional `CloudEvent<TEvent>` wrapping | `TMessage` + `MessagePublishOptions` |
+| 2. Serialization & Partitioning | `TMessage`, `MessagePublishOptions?` | `NativeAotJsonSerializer`, `IPartitionKeyResolver`, `ReservedMessageHeaders` | Encodes UTF-8 JSON without reflection; resolves partition key; strips reserved headers; generates UUIDv7 `MessageId` | `ReadOnlyMemory<byte>` + `TransportMessageMetadata` |
+| 3. Outbound Transport Publish | `destination`, `ReadOnlyMemory<byte>`, `TransportMessageMetadata` | `IMessageTransport` / `IBatchMessageTransport` / `IDeferableMessageTransport` | Enqueues into bounded channel or transmits over RabbitMQ / Kafka / Azure SB / AWS SQS | `ValueTask<Result>` |
+| 4. Consumer Subscription & Readiness | `destination`, `TransportSubscriptionOptions` | `MessagingConsumerHostedService`, `MessageConsumer`, `ITransportReadinessCheck` | Subscribes worker loops; increments `_inFlightCount`; validates transport readiness | `ValueTask<TransportAckResult>` callback |
+| 5. Idempotency Claim Fencing | `MessageId`, `TenantId`, `handlerScope` | `MessageDeduplicationMiddleware`, `IMessageIdempotencyLifecycleStore` | Acquires or detects `CompletedDuplicate` / `InFlightConflict` lease under `OwnerToken` | `DeduplicationClaim` |
+| 6. Interceptor Pipeline | `MessageContext`, `MessageExecutionDelegate` | `MiddlewarePipeline` (Tracing, Logging, Exception, Dedup, CB, Retry, Timeout, Upcast) | Starts OTel `Activity`, logs metrics, retries transient errors, upgrades V1 payloads to V2 | `ValueTask<Result>` |
+| 7. Scoped Dispatch | `messageType`, `ReadOnlyMemory<byte>`, `TransportMessageMetadata` | `DefaultMessageDispatcher`, `IServiceScopeFactory` | Creates `IServiceScope`, rents/populates `MessageContext`, invokes `IMessageHandler<T>.HandleAsync` | `ValueTask<Result>` |
+| 8. Confirmation, DLQ & Drain | `Result`, `DeadLetterReason` | `MessageConsumer`, `IDeadLetterQueue` | Completes/releases dedup claim; forwards to DLQ if configured; returns `Ack` / `NackRequeue` / `DeadLetter`; drains in-flight work | `TransportAckResult` |

@@ -9,5 +9,10 @@
     <PackageReference Include="EricksonLopez.Result" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.Messaging" />
+    <InternalsVisibleTo Include="EricksonLopez.Messaging.Tests" />
+  </ItemGroup>
+
 </Project>
 

@@ -39,7 +39,7 @@ public class MessagingMeterProviderBuilderExtensionsTests
     }
 
     [Fact]
-    public void AddMessagingInstrumentation_BuildsSuccessfully()
+    public void AddMessagingInstrumentation_ValidMeterProviderBuilder_BuildsSuccessfully()
     {
         // Arrange & Act
         using var meterProvider = Sdk.CreateMeterProviderBuilder()

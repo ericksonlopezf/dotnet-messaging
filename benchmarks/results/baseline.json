@@ -1,48 +1,68 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/BenchmarkDotNet/master/docs/guide/reports.md",
   "SchemaVersion": "1.0",
-  "GeneratedAt": "2026-09-08T00:00:00Z",
-  "Description": "Canonical zero-allocation and latency performance baseline for dotnet-messaging",
-  "ZeroAllocPattern": "^(Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|Span|Stackalloc|TryFormat|.*_TState.*)",
+  "GeneratedAt": "2026-12-13T06:22:15Z",
+  "Description": "Canonical zero-allocation and latency performance baseline for dotnet-messaging (.NET 10.0.14, X64 RyuJIT x86-64-v3, BenchmarkDotNet v0.15.8)",
+  "ZeroAllocPattern": "^(ZeroAlloc_|MessageTypeCache_|Handler_ResolveTypeName|MiddlewarePipeline_Invoke)",
   "Benchmarks": {
+    "ZeroAlloc_MiddlewarePipeline_InvokeChain": {
+      "MeanNs": 7.37,
+      "AllocatedBytes": 0,
+      "ZeroAlloc": true
+    },
+    "ZeroAlloc_MessageTypeCache_ResolveTypeName": {
+      "MeanNs": 0.76,
+      "AllocatedBytes": 0,
+      "ZeroAlloc": true
+    },
+    "Handler_ResolveTypeName": {
+      "MeanNs": 0.97,
+      "AllocatedBytes": 0,
+      "ZeroAlloc": true
+    },
     "Dispatch_Simple": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 635.67,
+      "AllocatedBytes": 560,
+      "ZeroAlloc": false
+    },
+    "Dispatch_PooledContext": {
+      "MeanNs": 664.76,
+      "AllocatedBytes": 504,
       "ZeroAlloc": false
     },
     "Dispatch_WithDefaultPipeline": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 791.11,
+      "AllocatedBytes": 504,
       "ZeroAlloc": false
     },
     "Dispatch_CancelledPath": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 6115.98,
+      "AllocatedBytes": 1184,
       "ZeroAlloc": false
     },
     "Publish_Message": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 456.63,
+      "AllocatedBytes": 336,
       "ZeroAlloc": false
     },
     "Send_Message": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 450.58,
+      "AllocatedBytes": 336,
       "ZeroAlloc": false
     },
     "Serialization_Serialize": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 112.18,
+      "AllocatedBytes": 96,
+      "ZeroAlloc": false
+    },
+    "Serialization_SerializeBufferWriter": {
+      "MeanNs": 89.95,
+      "AllocatedBytes": 136,
       "ZeroAlloc": false
     },
     "Deserialization_Deserialize": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
-      "ZeroAlloc": false
-    },
-    "Handler_ResolveTypeName": {
-      "MeanNs": 150.0,
-      "AllocatedBytes": 32,
+      "MeanNs": 426.31,
+      "AllocatedBytes": 168,
       "ZeroAlloc": false
     }
   }

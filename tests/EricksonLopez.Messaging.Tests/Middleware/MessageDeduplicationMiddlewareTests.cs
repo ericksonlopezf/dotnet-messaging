@@ -1,5 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -152,7 +153,7 @@ public sealed class MessageDeduplicationMiddlewareTests
     public async Task InvokeAsync_WithCustomLogger_LogsDuplicateSkippedMessage()
     {
         var store = new InMemoryMessageDeduplicationStore();
-        var logger = NSubstitute.Substitute.For<Microsoft.Extensions.Logging.ILogger<MessageDeduplicationMiddleware>>();
+        var logger = new TestLogger<MessageDeduplicationMiddleware>();
         var middleware = new MessageDeduplicationMiddleware(store, logger: logger);
 
         var meta = TestMessageContextFactory.CreateMetadata("test.order") with { MessageId = "msg-dup-logged" };
@@ -164,11 +165,102 @@ public sealed class MessageDeduplicationMiddlewareTests
         await middleware.InvokeAsync(context, (ctx, ct) => ValueTask.FromResult(Result.Success()), CancellationToken.None);
         await middleware.InvokeAsync(context, (ctx, ct) => ValueTask.FromResult(Result.Success()), CancellationToken.None);
 
-        logger.Received(1).Log(
-            LogLevel.Information,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            null,
-            Arg.Any<Func<object, Exception?, string>>());
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Information);
+    }
+
+    private sealed class TestLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            Entries.Add((logLevel, formatter(state, exception), exception));
+        }
+    }
+
+    [Fact]
+    public async Task InvokeAsync_HandlerThrowsException_ReleasesLockForSubsequentRetry()
+    {
+        // Arrange: Prepare middleware and tracking store
+        var store = new InMemoryMessageDeduplicationStore();
+        var middleware = new MessageDeduplicationMiddleware(store);
+
+        var meta = TestMessageContextFactory.CreateMetadata("test.order") with { MessageId = "msg-throw-retry-01" };
+        var context = new MessageContext(meta, new ServiceCollection().BuildServiceProvider())
+        {
+            Message = new TestOrder(Guid.NewGuid(), 100m)
+        };
+
+        var attemptCount = 0;
+
+        // Act 1: First attempt throws an unhandled exception inside the pipeline
+        var act = () => middleware.InvokeAsync(context, (ctx, ct) =>
+        {
+            attemptCount++;
+            throw new InvalidOperationException("Simulated transient pipeline failure");
+        }, CancellationToken.None).AsTask();
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Simulated transient pipeline failure");
+
+        attemptCount.Should().Be(1, "initial attempt should have executed the handler delegate");
+
+        // Act 2: Second attempt (retry) with the exact same MessageId
+        // In the absence of Mutant M-DEDUP-02, the catch block released the lock, allowing the retry to proceed.
+        var retryResult = await middleware.InvokeAsync(context, (ctx, ct) =>
+        {
+            attemptCount++;
+            return ValueTask.FromResult(Result.Success());
+        }, CancellationToken.None);
+
+        // Assert: The retry must succeed and the handler must be invoked again
+        retryResult.IsSuccess.Should().BeTrue("subsequent retry after handler exception should execute successfully");
+        attemptCount.Should().Be(2, "handler must be invoked on retry because lock was released on exception");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_HandlerReturnsFailure_ReleasesLockForSubsequentRetry()
+    {
+        // Arrange: Prepare middleware and tracking store
+        var store = new InMemoryMessageDeduplicationStore();
+        var middleware = new MessageDeduplicationMiddleware(store);
+
+        var meta = TestMessageContextFactory.CreateMetadata("test.order") with { MessageId = "msg-failure-retry-02" };
+        var context = new MessageContext(meta, new ServiceCollection().BuildServiceProvider())
+        {
+            Message = new TestOrder(Guid.NewGuid(), 100m)
+        };
+
+        var attemptCount = 0;
+
+        // Act 1: First attempt returns a functional failure Result
+        var firstResult = await middleware.InvokeAsync(context, (ctx, ct) =>
+        {
+            attemptCount++;
+            return ValueTask.FromResult(Result.Failure(EricksonLopez.Result.Error.Failure("ORDER_PROCESSING_FAILED", "Transient database error")));
+        }, CancellationToken.None);
+
+        firstResult.IsFailure.Should().BeTrue();
+        attemptCount.Should().Be(1, "first attempt should have executed the handler delegate");
+
+        // Act 2: Second attempt (retry) with the exact same MessageId
+        // In the absence of Mutant M-DEDUP-02, the failure branch released the lock, allowing the retry to proceed.
+        var retryResult = await middleware.InvokeAsync(context, (ctx, ct) =>
+        {
+            attemptCount++;
+            return ValueTask.FromResult(Result.Success());
+        }, CancellationToken.None);
+
+        // Assert: The retry must succeed and the handler must be invoked again
+        retryResult.IsSuccess.Should().BeTrue("subsequent retry after functional failure should execute successfully");
+        attemptCount.Should().Be(2, "handler must be invoked on retry because lock was released on failure Result");
     }
 }

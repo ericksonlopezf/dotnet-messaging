@@ -27,7 +27,7 @@ public sealed class PublishedMessageList : IReadOnlyList<PublishedMessage>
     /// Gets the published message at the specified index.
     /// </summary>
     /// <param name="index">The zero-based index of the message to get.</param>
-    /// <returns>The published message at the specified index.</returns>
+    /// <value>The published message at <paramref name="index"/>.</value>
     public PublishedMessage this[int index] => _messages[index];
 
     /// <summary>

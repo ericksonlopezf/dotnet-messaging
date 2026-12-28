@@ -74,7 +74,7 @@ public sealed class InMemoryMessageDeduplicationStoreTests
     }
 
     [Fact]
-    public void CleanupExpiredEntries_RemovesOnlyExpiredEntries()
+    public void CleanupExpiredEntries_MixedExpirationTimes_RemovesOnlyExpiredEntries()
     {
         using var store = new InMemoryMessageDeduplicationStore();
         var entriesField = typeof(InMemoryMessageDeduplicationStore).GetField("_entries", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -93,7 +93,7 @@ public sealed class InMemoryMessageDeduplicationStoreTests
     }
 
     [Fact]
-    public void Constructor_InitializesCleanupTimer()
+    public void Constructor_DefaultArguments_InitializesCleanupTimer()
     {
         using var store = new InMemoryMessageDeduplicationStore();
         var timerField = typeof(InMemoryMessageDeduplicationStore).GetField("_cleanupTimer", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -148,5 +148,94 @@ public sealed class InMemoryMessageDeduplicationStoreTests
         var store = new InMemoryMessageDeduplicationStore();
         store.Dispose();
         store.Dispose();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(-100)]
+    public void Constructor_InvalidCapacity_ThrowsArgumentOutOfRangeException(int capacity)
+    {
+        Action act = () => new InMemoryMessageDeduplicationStore(capacity);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Constructor_WithOptions_SetsMaxCapacity()
+    {
+        var options = Microsoft.Extensions.Options.Options.Create(new MessageDeduplicationOptions
+        {
+            MaxCapacity = 42
+        });
+        using var store = new InMemoryMessageDeduplicationStore(options);
+        store.MaxCapacity.Should().Be(42);
+    }
+
+    [Fact]
+    public async Task TryAcquireAsync_ExceedingMaxCapacity_EvictsLeastRecentlyUsed()
+    {
+        // Capacity of 3
+        using var store = new InMemoryMessageDeduplicationStore(3);
+        store.MaxCapacity.Should().Be(3);
+
+        (await store.TryAcquireAsync("m1", TimeSpan.FromMinutes(5))).Should().BeTrue();
+        (await store.TryAcquireAsync("m2", TimeSpan.FromMinutes(5))).Should().BeTrue();
+        (await store.TryAcquireAsync("m3", TimeSpan.FromMinutes(5))).Should().BeTrue();
+        store.Count.Should().Be(3);
+
+        // Access m1 again -> duplicate, but refreshes its recency in LRU
+        (await store.TryAcquireAsync("m1", TimeSpan.FromMinutes(5))).Should().BeFalse();
+
+        // Adding m4 must evict the least recently used, which is m2!
+        (await store.TryAcquireAsync("m4", TimeSpan.FromMinutes(5))).Should().BeTrue();
+        store.Count.Should().Be(3);
+
+        // m2 was evicted, so TryAcquire for m2 should succeed as a new entry!
+        (await store.TryAcquireAsync("m2", TimeSpan.FromMinutes(5))).Should().BeTrue();
+
+        // m3 (the next oldest) should now have been evicted by m2's insertion!
+        (await store.TryAcquireAsync("m3", TimeSpan.FromMinutes(5))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TryAcquireAsync_ConcurrentHighLoad_MaintainsCapacityBound()
+    {
+        const int capacity = 50;
+        using var store = new InMemoryMessageDeduplicationStore(capacity);
+
+        const int iterations = 1000;
+        var tasks = new Task[iterations];
+
+        for (int i = 0; i < iterations; i++)
+        {
+            var msgId = $"concurrent-msg-{i % 200}"; // mixture of unique and duplicates
+            tasks[i] = Task.Run(async () =>
+            {
+                await store.TryAcquireAsync(msgId, TimeSpan.FromMinutes(1));
+            });
+        }
+
+        await Task.WhenAll(tasks);
+
+        store.Count.Should().BeLessThanOrEqualTo(capacity);
+    }
+
+    [Fact]
+    public async Task ReleaseAsync_RemovesNodeFromLruList_AllowsCapacityReuse()
+    {
+        using var store = new InMemoryMessageDeduplicationStore(2);
+
+        (await store.TryAcquireAsync("a", TimeSpan.FromMinutes(5))).Should().BeTrue();
+        (await store.TryAcquireAsync("b", TimeSpan.FromMinutes(5))).Should().BeTrue();
+        store.Count.Should().Be(2);
+
+        await store.ReleaseAsync("a");
+        store.Count.Should().Be(1);
+
+        (await store.TryAcquireAsync("c", TimeSpan.FromMinutes(5))).Should().BeTrue();
+        store.Count.Should().Be(2);
+
+        // b was never evicted, so acquiring b returns false
+        (await store.TryAcquireAsync("b", TimeSpan.FromMinutes(5))).Should().BeFalse();
     }
 }

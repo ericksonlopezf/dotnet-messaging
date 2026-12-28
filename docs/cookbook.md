@@ -18,6 +18,8 @@ Official collection of integration recipes and design patterns for real-world sc
 10. [Recipe 10: Custom Context and Audit Interceptors via Middleware](#recipe-10-custom-context-and-audit-interceptors-via-middleware)
 11. [Recipe 11: End-to-End Observability with OpenTelemetry (Traces and Metrics)](#recipe-11-end-to-end-observability-with-opentelemetry-traces-and-metrics)
 12. [Recipe 12: In-Memory Integration Testing with `InMemoryTestHarness`](#recipe-12-in-memory-integration-testing-with-inmemorytestharness)
+13. [Recipe 13: Distributed Idempotency Claim Fencing with `EricksonLopez.Messaging.Idempotency`](#recipe-13-distributed-idempotency-claim-fencing-with-ericksonlopezmessagingidempotency)
+14. [Recipe 14: Zero-Reflection Compile-Time Registration & CNCF CloudEvents v1.0](#recipe-14-zero-reflection-compile-time-registration--cncf-cloudevents-v10)
 
 ---
 
@@ -595,7 +597,7 @@ builder.Services.AddOpenTelemetry()
 ```
 
 ### Explanation
-`MessagingDiagnostics` defines the `ActivitySourceName` (`"EricksonLopez.Messaging"`) and `MeterName` (`"EricksonLopez.Messaging"`). Standard counters (`messages.published`, `messages.received`, `messages.failed`) and histograms (`processing.duration`) emit without reflection overhead.
+`MessagingDiagnostics` defines `ActivitySourceName` (`"EricksonLopez.Messaging"`) and `MeterName` (`"EricksonLopez.Messaging"`). Built-in counters (`messaging.publish.messages`, `messaging.publish.failed.messages`, `messaging.receive.messages`, `messaging.failed.messages`, `messaging.deduplicated.messages`, `messaging.dead_letter.messages`), observable gauge (`messaging.in_flight.messages`), and histogram (`messaging.process.duration`) emit without reflection overhead.
 
 ### Best Practices
 - Export telemetry to an OpenTelemetry Collector via OTLP in production environments.
@@ -660,3 +662,122 @@ public static class TestHarnessSample
 
 ### Common Pitfalls
 - Using fixed delays (`Thread.Sleep` or `Task.Delay`) in tests, leading to flaky test execution under CI runner load. Always use the harness's asynchronous completion signals.
+
+---
+
+## Recipe 13: Distributed Idempotency Claim Fencing with `EricksonLopez.Messaging.Idempotency`
+
+### Problem
+In horizontally scaled microservice deployments with at-least-once delivery, `InMemoryMessageDeduplicationStore` only prevents duplicates within a single process. Furthermore, concurrent worker instances processing the same message concurrently risk data loss if a duplicate worker prematurely acknowledges a message while the first worker is still in-flight and later crashes.
+
+### Solution
+Install `EricksonLopez.Messaging.Idempotency`, register an `IIdempotencyStore` implementation, call `services.AddMessagingIdempotency(...)`, and enable `options.AddDeduplication(d => d.RejectInFlightDuplicates = true)`.
+
+### Complete Code
+```csharp
+using System;
+using EricksonLopez.Idempotency;
+using EricksonLopez.Messaging;
+using EricksonLopez.Messaging.Idempotency;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+var builder = Host.CreateApplicationBuilder(args);
+
+// Register your distributed IIdempotencyStore provider (e.g., PostgreSQL or Redis)
+// builder.Services.AddSingleton<IIdempotencyStore, PostgresIdempotencyStore>();
+
+builder.Services.AddMessaging(options =>
+{
+    options.AddDeduplication(dedup =>
+    {
+        dedup.Enabled = true;
+        dedup.Expiration = TimeSpan.FromMinutes(15);
+        dedup.RejectInFlightDuplicates = true; // NackRequeue active in-flight conflicts
+    });
+});
+
+builder.Services.AddMessagingIdempotency(idemp =>
+{
+    idemp.WithScope("billing.messaging.deduplication")
+         .WithRetentionBuffer(TimeSpan.FromHours(1))
+         .WithFingerprintProvider(messageId => $"v3:{messageId}");
+});
+```
+
+### Explanation
+`AddMessagingIdempotency` uses `RemoveAll<IMessageDeduplicationStore>()` and registers `IdempotencyStoreDeduplicationAdapter` as both `IMessageDeduplicationStore` and `IMessageIdempotencyLifecycleStore`. During consumption, `MessageDeduplicationMiddleware` acquires a tenant-scoped, handler-scoped `DeduplicationClaim` with an `OwnerToken` and `ConcurrencyVersion`. Completed duplicates return `CompletedDuplicate` (acked and suppressed), failed runs call `ReleaseClaimAsync`, and concurrent in-flight conflicts return `Messaging.Deduplication.InFlightConflict` (`TransportAckResult.NackRequeue`).
+
+### Best Practices
+- Always set `RejectInFlightDuplicates = true` in multi-replica deployments so competing consumers never drop an in-flight message if the primary worker crashes mid-execution.
+- Configure `RetentionBuffer` strictly longer than the broker's maximum redelivery window.
+
+### Common Pitfalls
+- Forgetting to register an `IIdempotencyStore` implementation in DI before resolving `IdempotencyStoreDeduplicationAdapter`.
+
+---
+
+## Recipe 14: Zero-Reflection Compile-Time Registration & CNCF CloudEvents v1.0
+
+### Problem
+Large microservices with dozens of message contracts and handlers require zero-reflection Native AOT JSON serialization and CNCF CloudEvents v1.0 interoperability without maintaining manual handler registration lists or manual `[JsonSerializable]` attributes.
+
+### Solution
+Reference `EricksonLopez.Messaging.Generators` as an Analyzer, call `builder.Services.AddGeneratedMessagingHandlers()`, and configure `AddMessagingEventPublisher` with `UseCloudEventsEnvelope = true` and `AddMessagingCloudEventEnvelopeHandler<TEvent, THandler>()`.
+
+### Complete Code
+```csharp
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using EricksonLopez.Events.Contracts;
+using EricksonLopez.Events.Envelopes;
+using EricksonLopez.Events.Identifiers;
+using EricksonLopez.Messaging;
+using EricksonLopez.Messaging.Events;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+var builder = Host.CreateApplicationBuilder(args);
+
+builder.Services.AddMessaging();
+builder.Services.AddGeneratedMessagingHandlers(); // Emitted by MessagingIncrementalGenerator
+
+builder.Services.AddMessagingEventPublisher(events =>
+{
+    events.UseCloudEventsEnvelope = true;
+    events.PropagateCloudEventsHeaders = true;
+    events.DefaultSource = "urn:erp:shipping-service";
+    events.SchemaBaseUri = new Uri("https://schemas.example.com/events/");
+    events.DestinationResolver = type => $"events.{type.Name.ToLowerInvariant()}.v1";
+});
+
+builder.Services.AddMessagingCloudEventEnvelopeHandler<ShipmentDispatchedEvent, ShipmentDispatchedHandler>();
+
+public sealed record ShipmentDispatchedEvent(
+    EventId Id,
+    DateTimeOffset OccurredAt,
+    Guid ShipmentId,
+    string Carrier) : IEvent;
+
+public sealed class ShipmentDispatchedHandler : IEnvelopeEventHandler<ShipmentDispatchedEvent>
+{
+    public ValueTask HandleAsync(
+        IEventEnvelope<ShipmentDispatchedEvent> envelope,
+        CancellationToken cancellationToken = default)
+    {
+        Console.WriteLine($"Received CloudEvent {envelope.Id} for shipment {envelope.Payload.ShipmentId}");
+        return ValueTask.CompletedTask;
+    }
+}
+```
+
+### Explanation
+At compile time, `MessagingIncrementalGenerator` scans the compilation for all `IMessage`, `IEvent`, `[PartitionKey]`, and `IMessageHandler<T>` types, emitting `GeneratedMessagingJsonSerializerContext`, `GeneratedMessagingPartitionKeyResolver`, and `AddGeneratedMessagingHandlers()`. Combined with `EricksonLopez.Messaging.Events`, domain events are wrapped in CNCF CloudEvents v1.0 envelopes (`specversion="1.0"`, `ce-*` headers) and unwrapped by `CloudEventMessageHandlerAdapter<TEvent>` on the consumer side.
+
+### Best Practices
+- Use `IEnvelopeEventHandler<TEvent>` when consumers require CloudEvents metadata (`CorrelationId`, `TenantId`, `Source`).
+- Ensure every `IEvent` payload type and `CloudEvent<TEvent>` is accessible (`public` or `internal`) in the compiling assembly so source generation includes its `JsonTypeInfo`.
+
+### Common Pitfalls
+- Referencing `EricksonLopez.Messaging.Generators` as a runtime assembly instead of `OutputItemType="Analyzer" ReferenceOutputAssembly="false"`.

@@ -89,16 +89,20 @@ async function verifyMutationGate({ github, context, core }) {
                    context.payload?.inputs?.skip_mutation_gate === 'true';
 
   if (skipGate) {
-    console.log(`⚠️ STRYKER GATE BYPASS: skip_mutation_gate parameter is enabled. Quality gate bypassed.`);
+    const actor = context.actor || process.env.GITHUB_ACTOR || 'unknown';
+    const auditTimestamp = new Date().toISOString();
+    console.warn(`[AUDIT-TRAIL] timestamp=${auditTimestamp} actor=${actor} sha=${targetSha} event=STRYKER_GATE_BYPASS reason=skip_mutation_gate`);
     if (core && typeof core.setOutput === 'function') {
       core.setOutput('needs_stryker', 'false');
       core.setOutput('can_proceed', 'true');
       core.setOutput('bypassed', 'true');
+      core.setOutput('bypass_actor', actor);
+      core.setOutput('bypass_timestamp', auditTimestamp);
     }
     if (core && core.summary) {
-      await core.summary.addRaw(`\n> [!WARNING]\n> Stryker Mutation Quality Gate bypassed via \`skip_mutation_gate\` parameter.\n`).write();
+      await core.summary.addRaw(`\n> [!WARNING]\n> Stryker Mutation Quality Gate bypassed via \`skip_mutation_gate\` by \`${actor}\` at \`${auditTimestamp}\` for commit \`${targetSha}\`.\n`).write();
     }
-    return { passed: true, bypassed: true, needsStryker: false, canProceed: true };
+    return { passed: true, bypassed: true, needsStryker: false, canProceed: true, bypassActor: actor, bypassTimestamp: auditTimestamp };
   }
 
   let evaluatedCommit = null;
@@ -169,12 +173,8 @@ async function verifyMutationGate({ github, context, core }) {
         executionDate = selectedRun.updated_at || selectedRun.created_at;
         runUrl = selectedRun.html_url;
         evaluationSource = `workflow_run (${selectedRun.id} on main)`;
-
-        if (selectedRun.conclusion === 'success') {
-          mutationScore = 100.0;
-        } else {
-          mutationScore = 0.0;
-        }
+        // Never fabricate a 100% score when commit status evidence is missing
+        mutationScore = null;
       }
     } catch (err) {
       console.log(`[INFO] Could not fetch workflow runs on main: ${err.message}`);
@@ -240,14 +240,19 @@ async function verifyMutationGate({ github, context, core }) {
     }
   }
 
-  // Condition 4: Previous run had failed threshold or non-success state
+  // Condition 4: Previous run had failed threshold, missing verified score, or non-success state
   if (!needsStryker) {
-    const scoreValue = mutationScore !== null ? mutationScore : (statusState === 'success' ? 100.0 : 0.0);
-    const evaluation = evaluateScore(scoreValue, thresholds);
-    if (!evaluation.passedBreak || statusState !== 'success') {
+    if (mutationScore === null) {
       needsStryker = true;
-      triggerReason = `Condition 4 (Gate Failure): Previous Stryker report on 'main' achieved ${scoreValue}% (< break threshold ${thresholds.break}%) or state was '${statusState}'`;
+      triggerReason = `Condition 4 (Unverified Score): Prior run (${evaluationSource}) lacked a verified numeric commit status score`;
       console.log(`[INFO] 🔄 ${triggerReason}. Re-running Stryker mutation testing.`);
+    } else {
+      const evaluation = evaluateScore(mutationScore, thresholds);
+      if (!evaluation.passedBreak || statusState !== 'success') {
+        needsStryker = true;
+        triggerReason = `Condition 4 (Gate Failure): Previous Stryker report on 'main' achieved ${mutationScore}% (< break threshold ${thresholds.break}%) or state was '${statusState}'`;
+        console.log(`[INFO] 🔄 ${triggerReason}. Re-running Stryker mutation testing.`);
+      }
     }
   }
 

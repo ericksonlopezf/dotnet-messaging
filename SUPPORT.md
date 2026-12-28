@@ -20,7 +20,7 @@ Welcome to the `EricksonLopez.Messaging` support hub. We are committed to mainta
 When seeking help or filing an issue, providing concise technical context allows maintainers to assist more efficiently:
 
 1. **Check Existing Documentation**:
-   - Review [Architecture Overview](docs/architecture.md) and [Public API Reference](docs/public-api-reference.md).
+   - Review [Architecture Overview](docs/architecture.md) and [API Reference](docs/api-reference.md).
    - Check the [Ecosystem Integration Guide](docs/ecosystem-integration.md) for interactions with `dotnet-events` and `dotnet-outbox`.
    - Search closed and open [GitHub Issues](https://github.com/ericksonlopezf/dotnet-messaging/issues).
 2. **Provide Detailed Reproduction Details**:

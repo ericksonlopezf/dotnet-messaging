@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>EricksonLopez.Messaging.Idempotency</AssemblyName>
+    <RootNamespace>EricksonLopez.Messaging.Idempotency</RootNamespace>
+    <Description>Distributed idempotency and deduplication bridge for EricksonLopez.Messaging ecosystem integrating EricksonLopez.Idempotency.Abstractions.</Description>
+    <PackageTags>$(CommonPackageTags);messaging;idempotency;deduplication;distributed-lock;native-aot</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EricksonLopez.Messaging.Abstractions\EricksonLopez.Messaging.Abstractions.csproj" />
+    <PackageReference Include="EricksonLopez.Idempotency.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.Messaging.Idempotency.Tests" />
+  </ItemGroup>
+</Project>

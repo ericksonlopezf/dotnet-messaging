@@ -79,3 +79,9 @@ builder.Services.AddAwsSqsMessagingTransport(options =>
     // options.ServiceUrl = "http://localhost:4566"; // For LocalStack integration testing
 });
 ```
+
+---
+
+## 5. Offline Transport Readiness Checks & Cross-Cutting Bridges
+
+`AzureServiceBusMessageTransport` and `AwsSqsMessageTransport` implement `ITransportReadinessCheck.CheckReadinessAsync(...)`, allowing container readiness validation without blocking on live broker traffic during configuration validation, alongside `MessagingEventsOptions` and `MessagingIdempotencyOptions` DI registration.

@@ -19,10 +19,10 @@ public interface IMessagePublisher
     /// <typeparam name="TMessage">The type of the message payload.</typeparam>
     /// <param name="message">The message instance to publish.</param>
     /// <param name="options">The publish configuration tailoring destination, headers, and keys, if specified.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
-    /// indicating whether the transport acknowledged the message.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating whether the transport acknowledged the message.
     /// </returns>
     ValueTask<Result> PublishAsync<TMessage>(
         TMessage message,
@@ -36,10 +36,10 @@ public interface IMessagePublisher
     /// <param name="message">The message instance to send.</param>
     /// <param name="destination">The target queue, topic, or endpoint name.</param>
     /// <param name="options">The send configuration tailoring headers and metadata, if specified.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
-    /// indicating whether the transport acknowledged the message.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating whether the transport acknowledged the message.
     /// </returns>
     ValueTask<Result> SendAsync<TMessage>(
         TMessage message,
@@ -53,10 +53,10 @@ public interface IMessagePublisher
     /// <typeparam name="TMessage">The type of the message payload.</typeparam>
     /// <param name="messages">The collection of message instances to publish.</param>
     /// <param name="options">The publish configuration tailoring destination, headers, and keys, if specified.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
-    /// indicating whether the batch was acknowledged.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating whether the batch was acknowledged.
     /// </returns>
     ValueTask<Result> PublishBatchAsync<TMessage>(
         IEnumerable<TMessage> messages,
@@ -70,10 +70,10 @@ public interface IMessagePublisher
     /// <param name="messages">The collection of message instances to send.</param>
     /// <param name="destination">The target queue, topic, or endpoint name.</param>
     /// <param name="options">The send configuration tailoring headers and metadata, if specified.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
-    /// indicating whether the batch was acknowledged.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains a <see cref="Result"/> indicating whether the batch was acknowledged.
     /// </returns>
     ValueTask<Result> SendBatchAsync<TMessage>(
         IEnumerable<TMessage> messages,

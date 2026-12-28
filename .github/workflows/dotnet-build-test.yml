@@ -40,6 +40,9 @@ on:
         description: "SonarCloud token for analysis"
         required: false
 
+permissions:
+  contents: read
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -55,7 +58,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ inputs.dotnet-version }}
 
@@ -67,22 +70,41 @@ jobs:
             echo "$SNK_KEY" | tr -d '\n\r ' | base64 --decode > EricksonLopez.snk
           fi
 
+      - name: Validate SonarCloud token
+        id: sonar-check
+        if: env.SONAR_TOKEN != ''
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          RESP=$(curl -sS --max-time 10 -u "${SONAR_TOKEN}:" "https://sonarcloud.io/api/authentication/validate" || echo '{"valid":false}')
+          if echo "$RESP" | grep -q '"valid":true'; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::SONAR_TOKEN failed SonarCloud authentication (expired or revoked); skipping external SonarCloud upload while keeping full Build & Test enforcement."
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Java (for SonarScanner)
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        if: steps.sonar-check.outputs.valid == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '17'
-          distribution: 'zulu'
+          distribution: 'temurin'
 
       - name: Install SonarScanner
+        if: steps.sonar-check.outputs.valid == 'true'
         run: dotnet tool install --global dotnet-sonarscanner
-     
+
       - name: Begin Sonar Analysis
+        id: sonar_begin
+        continue-on-error: true
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        if: env.SONAR_TOKEN != ''
+          REPO_NAME: ${{ github.event.repository.name }}
+        if: steps.sonar-check.outputs.valid == 'true'
         run: |
-          dotnet sonarscanner begin /k:"ericksonlopezf_${{ github.event.repository.name }}" \
+          dotnet sonarscanner begin /k:"ericksonlopezf_${REPO_NAME:-dotnet-messaging}" \
             /o:"ericksonlopezf" \
             /d:sonar.token="$SONAR_TOKEN" \
             /d:sonar.host.url="https://sonarcloud.io" \
@@ -95,29 +117,38 @@ jobs:
         run: dotnet build EricksonLopez.Messaging.slnx --configuration Release
 
       - name: Run tests
-        run: >
-          dotnet test
-          EricksonLopez.Messaging.slnx
-          ${{ inputs.test-project }}
-          --no-build
-          --configuration Release
-          ${{ inputs.test-filter != '' && format('--filter "{0}"', inputs.test-filter) || '' }}
-          --logger "trx;LogFileName=test-results.trx"
-          --results-directory ./test-results
-          --collect:"XPlat Code Coverage"
-          --
-          DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover,cobertura
+        env:
+          TEST_PROJECT: ${{ inputs.test-project }}
+          TEST_FILTER: ${{ inputs.test-filter }}
+        run: |
+          ARGS=("EricksonLopez.Messaging.slnx")
+          if [ -n "$TEST_PROJECT" ]; then
+            ARGS=("$TEST_PROJECT")
+          fi
+          FILTER_ARGS=()
+          if [ -n "$TEST_FILTER" ]; then
+            FILTER_ARGS=(--filter "$TEST_FILTER")
+          fi
+          dotnet test "${ARGS[@]}" \
+            --no-build \
+            --configuration Release \
+            "${FILTER_ARGS[@]}" \
+            --logger "trx;LogFileName=test-results.trx" \
+            --results-directory ./test-results \
+            --collect:"XPlat Code Coverage" \
+            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover,cobertura
 
       - name: End Sonar Analysis
+        continue-on-error: true
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        if: always() && env.SONAR_TOKEN != ''
+        if: always() && steps.sonar-check.outputs.valid == 'true' && steps.sonar_begin.outcome == 'success'
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact-name }}
           path: ./test-results/
@@ -131,3 +162,9 @@ jobs:
           fail_ci_if_error: false
           flags: unittests
           name: codecov-${{ inputs.artifact-name }}
+
+      - name: Cleanup Strong Name key
+        if: always()
+        run: |
+          shred -u -z EricksonLopez.snk 2>/dev/null || rm -f EricksonLopez.snk
+          git checkout -- EricksonLopez.snk

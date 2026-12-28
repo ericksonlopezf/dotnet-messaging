@@ -11,6 +11,10 @@ namespace EricksonLopez.Messaging.Analyzers.Analyzers;
 /// <summary>
 /// Provides a Roslyn analyzer that validates message handlers return <c>ValueTask&lt;Result&gt;</c> for functional error handling.
 /// </summary>
+/// <remarks>
+/// Inspects non-private <c>HandleAsync</c> methods and explicit <c>IMessageHandler&lt;TMessage&gt;</c>
+/// implementations on classes and structs, reporting diagnostic <c>ELMSG010</c> if the return type is not <c>ValueTask&lt;Result&gt;</c>.
+/// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class HandlerMustReturnResultAnalyzer : DiagnosticAnalyzer
 {
@@ -50,18 +54,28 @@ public sealed class HandlerMustReturnResultAnalyzer : DiagnosticAnalyzer
 
         foreach (var member in namedType.GetMembers().OfType<IMethodSymbol>())
         {
-            if (member.Name != "HandleAsync")
+            var explicitImpl = member.ExplicitInterfaceImplementations.IsDefaultOrEmpty
+                ? null
+                : member.ExplicitInterfaceImplementations[0];
+            bool isExplicitHandlerImpl = explicitImpl is not null &&
+                                         explicitImpl.ContainingType is { IsGenericType: true } ct &&
+                                         ct.ConstructedFrom.ToDisplayString().StartsWith(HandlerInterfaceName, StringComparison.Ordinal);
+
+            if (!isExplicitHandlerImpl)
             {
-                continue;
+                if (member.Name != "HandleAsync" || member.DeclaredAccessibility == Accessibility.Private)
+                {
+                    continue;
+                }
             }
 
             if (!ReturnsValueTaskOfResult(member.ReturnType))
             {
-                var location = member.Locations.FirstOrDefault() ?? namedType.Locations[0];
+                var location = member.Locations.FirstOrDefault() ?? namedType.Locations.FirstOrDefault();
                 var diagnostic = Diagnostic.Create(
                     DiagnosticDescriptors.HandlerMustReturnResult,
                     location,
-                    member.Name,
+                    "HandleAsync",
                     namedType.Name);
 
                 context.ReportDiagnostic(diagnostic);

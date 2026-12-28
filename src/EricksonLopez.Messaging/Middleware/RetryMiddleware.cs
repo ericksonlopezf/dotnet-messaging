@@ -63,7 +63,7 @@ public sealed class RetryMiddleware : IMessageMiddleware
     /// and throws in the constructor body, ensuring the exception is correctly propagated without leaving
     /// the object in a corrupted state — the chaining is fully defensive.
     /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     public RetryMiddleware(RetryOptions options)
         : this(options?.MaxRetries ?? 3, options?.InitialDelay, options?.TimeProvider, options?.MaxDelay, options?.ShouldRetry)
     {
@@ -82,7 +82,7 @@ public sealed class RetryMiddleware : IMessageMiddleware
         {
             try
             {
-                var result = await next(context, cancellationToken);
+                var result = await next(context, cancellationToken).ConfigureAwait(false);
                 if (result.IsSuccess)
                 {
                     return result;
@@ -105,9 +105,9 @@ public sealed class RetryMiddleware : IMessageMiddleware
             double ceilingMs = Math.Min(_maxDelay.TotalMilliseconds, calculatedCeiling);
             var jitteredMs = Math.Max(1.0, Random.Shared.NextDouble() * ceilingMs);
             var delay = TimeSpan.FromMilliseconds(jitteredMs);
-            await Task.Delay(delay, _timeProvider, cancellationToken);
+            await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
         }
 
-        return await next(context, cancellationToken);
+        return await next(context, cancellationToken).ConfigureAwait(false);
     }
 }

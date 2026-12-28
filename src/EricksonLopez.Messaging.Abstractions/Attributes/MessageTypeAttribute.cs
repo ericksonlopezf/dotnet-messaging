@@ -1,7 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
-namespace EricksonLopez.Messaging.Attributes;
-
 using System;
+
+namespace EricksonLopez.Messaging.Attributes;
 
 /// <summary>
 /// Specifies a stable, cross-platform string identifier for a message type contract.
@@ -17,8 +17,8 @@ public sealed class MessageTypeAttribute : Attribute
     /// <summary>
     /// Initializes a new instance of the <see cref="MessageTypeAttribute"/> class with the specified type identifier.
     /// </summary>
-    /// <param name="typeName">The unique, stable string identifier (e.g., 'orders.order-created.v1').</param>
-    /// <exception cref="ArgumentException"><paramref name="typeName"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <param name="typeName">The unique, stable string identifier (e.g., <c>orders.order-created.v1</c>).</param>
+    /// <exception cref="ArgumentException"><paramref name="typeName"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public MessageTypeAttribute(string typeName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(typeName);

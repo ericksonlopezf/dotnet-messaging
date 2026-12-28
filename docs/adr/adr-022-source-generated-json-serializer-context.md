@@ -31,7 +31,7 @@ namespace EricksonLopez.Messaging.Generated
 }
 ```
 
-The generated `AddGeneratedMessagingHandlers(this IServiceCollection services)` extension automatically registers `GeneratedMessagingJsonSerializerContext.Default` as an `IJsonTypeInfoResolver` in the DI container. `NativeAotJsonSerializer` combines this resolver with any user-provided resolvers, enabling seamless zero-reflection serialization out-of-the-box.
+The generated `AddGeneratedMessagingHandlers(this IServiceCollection services)` extension automatically registers `GeneratedMessagingJsonSerializerContext.Default` as an `IJsonTypeInfoResolver` in the DI container. `NativeAotJsonSerializer` combines this resolver with any user-provided resolvers, enabling zero-reflection serialization by default.
 
 ## Consequences
 - **Zero-Configuration Native AOT**: End-users do not need to manually configure `JsonSerializerContext` or `JsonSourceGenerationOptions` for their messages.

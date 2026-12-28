@@ -3,7 +3,9 @@
   <PropertyGroup>
     <Description>Apache Kafka message transport for EricksonLopez.Messaging ecosystem.</Description>
     <PackageTags>$(CommonPackageTags);messaging;kafka;apache-kafka;streaming;event-streaming;broker;message-broker;transport</PackageTags>
+    <!-- EX-AOT-PARTIAL: Confluent.Kafka / librdkafka relies on native dynamic interop incompatible with PublishAot -->
     <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>

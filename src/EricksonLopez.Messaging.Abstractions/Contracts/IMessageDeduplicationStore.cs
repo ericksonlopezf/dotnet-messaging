@@ -15,10 +15,10 @@ public interface IMessageDeduplicationStore : IDisposable
     /// </summary>
     /// <param name="messageId">The unique identity of the message.</param>
     /// <param name="expiration">The maximum duration to retain the deduplication state.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains <see langword="true"/>
-    /// if the lock was successfully acquired; otherwise, <see langword="false"/> if the message is a duplicate.
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation.
+    /// The result contains <see langword="true"/> if the lock was successfully acquired; otherwise, <see langword="false"/> if the message is a duplicate.
     /// </returns>
     ValueTask<bool> TryAcquireAsync(string messageId, TimeSpan expiration, CancellationToken cancellationToken = default);
 
@@ -26,7 +26,7 @@ public interface IMessageDeduplicationStore : IDisposable
     /// Releases the idempotency lock for the specified message identity, allowing it to be retried.
     /// </summary>
     /// <param name="messageId">The unique identity of the message.</param>
-    /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-    /// <returns>A value task representing the asynchronous operation.</returns>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous (or synchronously completed) release operation.</returns>
     ValueTask ReleaseAsync(string messageId, CancellationToken cancellationToken = default);
 }

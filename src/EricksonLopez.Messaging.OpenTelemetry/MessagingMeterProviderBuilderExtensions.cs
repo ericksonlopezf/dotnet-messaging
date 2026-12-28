@@ -14,7 +14,7 @@ public static class MessagingMeterProviderBuilderExtensions
     /// </summary>
     /// <param name="builder">The meter provider builder.</param>
     /// <returns>The configured <see cref="MeterProviderBuilder"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
     public static MeterProviderBuilder AddMessagingInstrumentation(this MeterProviderBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);

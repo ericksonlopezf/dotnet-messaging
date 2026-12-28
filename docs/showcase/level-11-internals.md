@@ -1,83 +1,95 @@
-# Level 11: Dispatch Mechanics & Transport Internals
+# Level 11: Comprehensive Public API Coverage Gate & Internals
 
 ## Overview
-Level 11 explores the low-level architectural internals of `EricksonLopez.Messaging`, including scheduled message deferral, deduplication store contracts, pre-compiled middleware execution chains, and zero-reflection handler bindings.
+Level 11 exercises all remaining public overloads, adapters, header guards, diagnostic redactors, lifecycle claim stores, readiness probes, and low-level dispatcher internals of `EricksonLopez.Messaging` to achieve 100.00% AST and semantic API coverage.
 
 ---
 
-## 1. Scheduled Deferral (`IDeferableMessageTransport`)
-
-Transports implementing `IDeferableMessageTransport` support delayed delivery to queues:
+## 1. Scheduled Deferral & Readiness (`IDeferableMessageTransport`, `ITransportReadinessCheck`)
 
 ```csharp
-var transport = new InMemoryMessageTransport();
+await using var transport = new InMemoryMessageTransport(Options.Create(new InMemoryTransportOptions
+{
+    ChannelCapacity = 1000,
+    MaxDeliveryAttempts = 3
+}));
+
+HealthCheckResult readiness = await transport.CheckReadinessAsync();
 var metadata = TransportMessageMetadata.Create("orders.delayed");
 
-ValueTask<Result> deferResult = await transport.DeferRawAsync(
+Result deferResult = await transport.DeferRawAsync(
     destination: "orders.delayed",
     payload: new byte[] { 1, 2, 3 },
     metadata: metadata,
-    delay: TimeSpan.FromSeconds(30),
+    delay: TimeSpan.FromMilliseconds(20),
     cancellationToken: cancellationToken);
 ```
 
-- In `AzureServiceBusMessageTransport`: Schedules via `ServiceBusSender.ScheduleMessageAsync`.
-- In `InMemoryMessageTransport`: Asynchronously delays via `TimeProvider.CreateTimer`.
-
 ---
 
-## 2. Idempotency & Deduplication (`IMessageDeduplicationStore`)
-
-The framework provides an atomic lock interface `IMessageDeduplicationStore` to prevent duplicate message execution:
+## 2. Header Anti-Spoofing & Secret Redaction (`ReservedMessageHeaders`, `SecretRedactor`)
 
 ```csharp
-IMessageDeduplicationStore dedupStore = new InMemoryMessageDeduplicationStore();
+bool isReserved = ReservedMessageHeaders.IsReserved("traceparent"); // true
+var sanitized = ReservedMessageHeaders.SanitizeAndSnapshot(new Dictionary<string, string>
+{
+    ["message-id"] = "spoofed",
+    ["x-tenant-tier"] = "enterprise"
+});
 
-// Attempt atomic acquisition
-bool acquired = await dedupStore.TryAcquireAsync("msg-001", TimeSpan.FromMinutes(5));
-if (!acquired)
-{
-    // Duplicate message detected; safely acknowledge or skip
-    return;
-}
-
-try
-{
-    // Execute business processing
-}
-finally
-{
-    await dedupStore.ReleaseAsync("msg-001");
-}
+string clean = SecretRedactor.Sanitize("Host=amqp://admin:topsecret@broker:5672;Password=abc123");
 ```
 
 ---
 
-## 3. Pre-Compiled Middleware Execution Chains (`MiddlewarePipeline.BuildChain`)
-
-To achieve maximum performance without per-message pipeline allocations, `MiddlewarePipeline` compiles the sequence of interceptors into a unified delegate chain:
+## 3. Idempotency & Claim Lifecycle (`InMemoryMessageDeduplicationStore` & `IdempotencyStoreDeduplicationAdapter`)
 
 ```csharp
-var pipeline = new MiddlewarePipeline(middlewares);
-MessageExecutionDelegate chain = pipeline.BuildChain((context, ct) => ValueTask.FromResult(Result.Success()));
+using var dedupStore = new InMemoryMessageDeduplicationStore(maxCapacity: 1024, timeProvider: TimeProvider.System);
+bool acquired = await dedupStore.TryAcquireAsync("msg-001", TimeSpan.FromMinutes(1));
+await dedupStore.ReleaseAsync("msg-001");
 
-// Invoking the pre-compiled chain executes all middlewares with zero intermediate pipeline allocations
-var result = await chain(context, cancellationToken);
+var backingStore = new ShowcaseIdempotencyStore();
+using var adapter = new IdempotencyStoreDeduplicationAdapter(
+    backingStore,
+    new MessagingIdempotencyOptions()
+        .WithScope("showcase.idempotency")
+        .WithRetentionBuffer(TimeSpan.FromMinutes(5)));
+
+DeduplicationClaim claim = await adapter.TryAcquireClaimAsync(
+    "adapter-claim-1", "tenant-a", "OrderHandler", TimeSpan.FromMinutes(1));
+// DeduplicationClaimOutcome.Acquired
+DeduplicationClaim inFlight = await adapter.TryAcquireClaimAsync(
+    "adapter-claim-1", "tenant-a", "OrderHandler", TimeSpan.FromMinutes(1));
+// DeduplicationClaimOutcome.InFlightConflict
+await adapter.CompleteClaimAsync("adapter-claim-1", "tenant-a", "OrderHandler", claim);
+DeduplicationClaim completedDup = await adapter.TryAcquireClaimAsync(
+    "adapter-claim-1", "tenant-a", "OrderHandler", TimeSpan.FromMinutes(1));
+// DeduplicationClaimOutcome.CompletedDuplicate
 ```
 
 ---
 
-## 4. Zero-Reflection Handler Bindings (`HandlerBinding`)
-
-During application startup, handlers are compiled into `DefaultMessageDispatcher.HandlerBinding` records:
+## 4. Pre-Compiled Middleware Chains, Known Type Registry, Consumer Options & Batch Dispatch
 
 ```csharp
-var sampleBinding = new DefaultMessageDispatcher.HandlerBinding(
-    MessageType: typeof(PingMessage),
-    HandlerType: typeof(PingHandler),
-    Invoker: (serviceProvider, message, context, ct) =>
-        ((PingHandler)serviceProvider.GetRequiredService<PingHandler>())
-            .HandleAsync((PingMessage)message, context, ct));
-```
+var pipeline = new MiddlewarePipeline();
+MessageExecutionDelegate chain = pipeline.BuildChain((ctx, ct) => ValueTask.FromResult(Result.Success()));
+var chainResult = await chain(mockContext, CancellationToken.None);
 
-This ensures hot-path invocation delegates avoid `MethodInfo.Invoke` and boxing overhead entirely.
+var dispatcher = new DefaultMessageDispatcher(serializer);
+dispatcher.RegisterHandler<PingMessage, PingHandler>("sample.ping.direct");
+bool known = dispatcher.IsKnownMessageType("sample.ping.direct");
+
+var consumerOptions = new MessageConsumerOptions
+{
+    UnhandledFailureAckResult = TransportAckResult.NackRequeue,
+    NonRetryableFailureAckResult = TransportAckResult.Ack,
+    ShouldDeadLetter = err => err.Code != "Transient.RetryOnly",
+    CustomDeadLetterAckResult = TransportAckResult.Ack,
+    MaxConcurrency = 4,
+    PrefetchCount = 16
+};
+
+var batchResult = await dispatcher.DispatchBatchAsync(batchItems, scope.ServiceProvider, CancellationToken.None);
+```

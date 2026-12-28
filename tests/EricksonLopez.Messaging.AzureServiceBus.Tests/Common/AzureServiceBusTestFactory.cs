@@ -7,12 +7,6 @@ namespace EricksonLopez.Messaging.AzureServiceBus.Tests.Common;
 using System.Reflection;
 using Azure.Messaging.ServiceBus;
 
-/// <summary>
-/// Dedicated test infrastructure factory for Azure Service Bus SDK types.
-/// Note: <see cref="ServiceBusModelFactory"/> provides mocks for entity models (like <see cref="ServiceBusReceivedMessage"/>),
-/// but event argument types such as <see cref="ProcessMessageEventArgs"/> have internal constructors in the Azure SDK.
-/// This factory resolves and invokes the SDK internal constructor deterministically with fallback.
-/// </summary>
 public static class AzureServiceBusTestFactory
 {
     private static readonly ConstructorInfo? ProcessMessageEventArgsCtor = typeof(ProcessMessageEventArgs).GetConstructor(
@@ -21,9 +15,6 @@ public static class AzureServiceBusTestFactory
         types: new[] { typeof(ServiceBusReceivedMessage), typeof(ServiceBusReceiver), typeof(CancellationToken) },
         modifiers: null);
 
-    /// <summary>
-    /// Creates a simulated <see cref="ProcessMessageEventArgs"/> instance using SDK constructor resolution.
-    /// </summary>
     public static ProcessMessageEventArgs CreateProcessMessageEventArgs(
         ServiceBusReceivedMessage message,
         ServiceBusReceiver receiver,

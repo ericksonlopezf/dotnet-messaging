@@ -310,6 +310,41 @@ public class MessagingServiceCollectionExtensionsTests
         invoker.Should().NotBeNull();
         invoker.Should().BeOfType<MessageUpcasterInvoker<OrderCreatedV1, OrderCreatedV2, OrderCreatedUpcaster>>();
     }
+
+    [Fact]
+    public void AddMessaging_WhenCalledMultipleTimes_RegistersMessagingConsumerHostedServiceOnlyOnce()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver>(new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver());
+
+        // Act - Call AddMessaging twice
+        services.AddMessaging();
+        services.AddMessaging();
+
+        // Assert
+        using var sp = services.BuildServiceProvider();
+        var hostedServices = sp.GetServices<IHostedService>().Where(s => s is MessagingConsumerHostedService).ToList();
+        hostedServices.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void AddMessaging_WhenCustomTransportPreRegistered_DoesNotOverwriteWithInMemoryTransport()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver>(new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver());
+
+        var customTransport = NSubstitute.Substitute.For<IMessageTransport>();
+        services.AddSingleton(customTransport);
+
+        // Act
+        services.AddMessaging();
+
+        // Assert
+        using var sp = services.BuildServiceProvider();
+        var transports = sp.GetServices<IMessageTransport>().ToList();
+        transports.Should().ContainSingle();
+        transports[0].Should().BeSameAs(customTransport);
+    }
 }
 
 

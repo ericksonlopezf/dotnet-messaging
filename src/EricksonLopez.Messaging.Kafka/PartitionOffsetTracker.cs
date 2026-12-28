@@ -1,6 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace EricksonLopez.Messaging.Transport.Kafka;
 
@@ -10,11 +11,25 @@ namespace EricksonLopez.Messaging.Transport.Kafka;
 /// </summary>
 internal sealed class PartitionOffsetTracker
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly SortedSet<long> _inFlight = new();
     private readonly SortedSet<long> _completed = new();
+    private readonly int _maxPendingOffsets;
+    private readonly bool _allowGapBridgingOnOverflow;
+    private readonly Action<long, long>? _onGapBridged;
     private long _highestCommittedOffset;
+    private long _bridgedGapCount;
     private bool _initialized;
+
+    public PartitionOffsetTracker(
+        int maxPendingOffsets = 1000,
+        bool allowGapBridgingOnOverflow = true,
+        Action<long, long>? onGapBridged = null)
+    {
+        _maxPendingOffsets = Math.Max(1, maxPendingOffsets);
+        _allowGapBridgingOnOverflow = allowGapBridgingOnOverflow;
+        _onGapBridged = onGapBridged;
+    }
 
     /// <summary>
     /// Gets the number of offsets currently being processed.
@@ -40,6 +55,20 @@ internal sealed class PartitionOffsetTracker
             lock (_lock)
             {
                 return _completed.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the total count of gap offsets skipped when overflow bridging is enabled.
+    /// </summary>
+    public long BridgedGapCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _bridgedGapCount;
             }
         }
     }
@@ -72,22 +101,56 @@ internal sealed class PartitionOffsetTracker
     /// </returns>
     public long? MarkCompleted(long offset)
     {
+        List<(long GapStart, long GapEnd)>? bridgedGaps = null;
+        long? nextCommit;
+
         lock (_lock)
         {
             _inFlight.Remove(offset);
-            _completed.Add(offset);
-
-            long? newCommitOffset = null;
-            while (_completed.Count > 0 && _completed.Min == _highestCommittedOffset + 1)
+            if (offset <= _highestCommittedOffset)
             {
-                var minCompleted = _completed.Min;
-                _highestCommittedOffset = minCompleted;
-                _completed.Remove(minCompleted);
-                newCommitOffset = minCompleted + 1;
+                return null;
             }
 
-            return newCommitOffset;
+            _completed.Add(offset);
+            nextCommit = AdvanceWatermarkLocked(ref bridgedGaps);
         }
+
+        if (bridgedGaps is not null && _onGapBridged is not null)
+        {
+            foreach (var (gapStart, gapEnd) in bridgedGaps)
+            {
+                _onGapBridged(gapStart, gapEnd);
+            }
+        }
+
+        return nextCommit;
+    }
+
+    private long? AdvanceWatermarkLocked(ref List<(long GapStart, long GapEnd)>? bridgedGaps)
+    {
+        long? newCommitOffset = null;
+
+        if (_allowGapBridgingOnOverflow
+            && _completed.Count >= _maxPendingOffsets
+            && _completed.Min > _highestCommittedOffset + 1)
+        {
+            var gapStart = _highestCommittedOffset + 1;
+            var gapEnd = _completed.Min - 1;
+            _bridgedGapCount += (gapEnd - gapStart + 1);
+            bridgedGaps = [(gapStart, gapEnd)];
+            _highestCommittedOffset = gapEnd;
+        }
+
+        while (_completed.Count > 0 && _completed.Min == _highestCommittedOffset + 1)
+        {
+            var minCompleted = _completed.Min;
+            _highestCommittedOffset = minCompleted;
+            _completed.Remove(minCompleted);
+            newCommitOffset = minCompleted + 1;
+        }
+
+        return newCommitOffset;
     }
 
     /// <summary>
@@ -99,8 +162,6 @@ internal sealed class PartitionOffsetTracker
         lock (_lock)
         {
             _inFlight.Remove(offset);
-            // The offset is removed from in-flight but not added to _completed.
-            // This intentionally halts contiguous watermark advancement for subsequent offsets on this partition.
         }
     }
 }

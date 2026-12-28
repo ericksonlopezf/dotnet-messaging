@@ -1,15 +1,18 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
-using System.Linq;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Confluent.Kafka;
 using EricksonLopez.Messaging.Contracts;
+using EricksonLopez.Messaging.Diagnostics;
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Result;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -20,9 +23,9 @@ using AppMessageMetadata = EricksonLopez.Messaging.Contracts.TransportMessageMet
 using AppResult = EricksonLopez.Result.Result;
 
 /// <summary>
-/// Provides an Apache Kafka message transport driver implementing <see cref="IMessageTransport"/>.
+/// Provides an Apache Kafka message transport driver implementing <see cref="IMessageTransport"/> and <see cref="ITransportReadinessCheck"/>.
 /// </summary>
-public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable, IDisposable
+public sealed class KafkaMessageTransport : IMessageTransport, ITransportReadinessCheck, IAsyncDisposable, IDisposable
 {
     private readonly KafkaTransportOptions _options;
     private readonly ILogger<KafkaMessageTransport> _logger;
@@ -48,7 +51,7 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
     {
         _options = options?.Value ?? new KafkaTransportOptions();
         _logger = logger ?? NullLogger<KafkaMessageTransport>.Instance;
-        _consumerFactory = consumerFactory ?? (config => new ConsumerBuilder<string, byte[]>(config).Build());
+        _consumerFactory = consumerFactory ?? BuildConsumer;
 
         if (producer is not null)
         {
@@ -59,16 +62,81 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             var config = new ProducerConfig
             {
                 BootstrapServers = _options.BootstrapServers,
-                ClientId = _options.ClientId
+                ClientId = _options.ClientId,
+                Acks = _options.Acks,
+                EnableIdempotence = _options.EnableIdempotence
             };
+            ApplySecurityConfig(config, _options);
             _producer = new ProducerBuilder<string, byte[]>(config).Build();
         }
     }
 
+    private IConsumer<string, byte[]> BuildConsumer(ConsumerConfig config)
+    {
+        return new ConsumerBuilder<string, byte[]>(config)
+            .SetPartitionsRevokedHandler((_, partitions) => HandlePartitionsRevoked(partitions))
+            .SetPartitionsLostHandler((_, partitions) => HandlePartitionsRevoked(partitions))
+            .Build();
+    }
+
+    internal void HandlePartitionsRevoked(IEnumerable<TopicPartitionOffset> revokedPartitions)
+    {
+        if (revokedPartitions is null)
+        {
+            return;
+        }
+
+        foreach (var tpo in revokedPartitions)
+        {
+            PartitionTrackers.TryRemove(tpo.TopicPartition, out _);
+        }
+    }
+
+    internal static void ApplySecurityConfig(ClientConfig config, KafkaTransportOptions options)
+    {
+        if (options.SecurityProtocol.HasValue)
+        {
+            config.SecurityProtocol = options.SecurityProtocol.Value;
+        }
+        if (options.SaslMechanism.HasValue)
+        {
+            config.SaslMechanism = options.SaslMechanism.Value;
+        }
+        if (!string.IsNullOrWhiteSpace(options.SaslUsername))
+        {
+            config.SaslUsername = options.SaslUsername;
+        }
+        if (!string.IsNullOrWhiteSpace(options.SaslPassword))
+        {
+            config.SaslPassword = options.SaslPassword;
+        }
+        if (!string.IsNullOrWhiteSpace(options.SslCaLocation))
+        {
+            config.SslCaLocation = options.SslCaLocation;
+        }
+    }
+
     /// <inheritdoc />
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="metadata"/> is <see langword="null"/></exception>
-    /// <exception cref="ObjectDisposedException">The transport has been disposed</exception>
+    public ValueTask<HealthCheckResult> CheckReadinessAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_disposed)
+        {
+            return ValueTask.FromResult(HealthCheckResult.Unhealthy("Kafka message transport has been disposed."));
+        }
+
+        if (string.IsNullOrWhiteSpace(_options.BootstrapServers) || _producer is null)
+        {
+            return ValueTask.FromResult(HealthCheckResult.Unhealthy("Kafka message transport is not configured with valid bootstrap servers."));
+        }
+
+        return ValueTask.FromResult(HealthCheckResult.Healthy("Kafka producer handle is active and ready."));
+    }
+
+    /// <inheritdoc />
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="metadata"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The transport has been disposed.</exception>
     public async ValueTask<AppResult> PublishRawAsync(
         string destination,
         ReadOnlyMemory<byte> payload,
@@ -82,6 +150,17 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
         try
         {
             var headers = new Headers();
+            if (metadata.Headers is not null)
+            {
+                foreach (var (key, value) in metadata.Headers)
+                {
+                    if (!ReservedMessageHeaders.IsReserved(key))
+                    {
+                        headers.Add(key, Encoding.UTF8.GetBytes(value));
+                    }
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(metadata.MessageId))
             {
                 headers.Add("message-id", Encoding.UTF8.GetBytes(metadata.MessageId));
@@ -112,18 +191,11 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             }
             if (metadata.SchemaVersion > 1)
             {
-                headers.Add("schema-version", Encoding.UTF8.GetBytes(metadata.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            }
-            if (metadata.Headers is not null)
-            {
-                foreach (var (key, value) in metadata.Headers)
-                {
-                    headers.Add(key, Encoding.UTF8.GetBytes(value));
-                }
+                headers.Add("schema-version", Encoding.UTF8.GetBytes(metadata.SchemaVersion.ToString(CultureInfo.InvariantCulture)));
             }
 
             byte[] valueBytes;
-            if (System.Runtime.InteropServices.MemoryMarshal.TryGetArray(payload, out var segment) &&
+            if (MemoryMarshal.TryGetArray(payload, out var segment) &&
                 segment.Count == segment.Array!.Length)
             {
                 valueBytes = segment.Array;
@@ -143,13 +215,17 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             {
                 Key = messageKey,
                 Value = valueBytes,
-                Headers = headers
+                Headers = headers,
+                Timestamp = new Timestamp(metadata.Timestamp)
             };
 
-            var deliveryReport = await _producer.ProduceAsync(destination, kafkaMessage, cancellationToken);
-            if (deliveryReport.Status == PersistenceStatus.NotPersisted)
+            var deliveryReport = await _producer.ProduceAsync(destination, kafkaMessage, cancellationToken).ConfigureAwait(false);
+            if (deliveryReport.Status == PersistenceStatus.NotPersisted ||
+                (_options.RejectPossiblyPersisted && deliveryReport.Status == PersistenceStatus.PossiblyPersisted))
             {
-                return AppResult.Failure(EricksonLopez.Result.Error.Failure("Kafka.PublishFailed", $"Message was not persisted to topic {destination}."));
+                return AppResult.Failure(EricksonLopez.Result.Error.Failure(
+                    "Kafka.PublishFailed",
+                    $"Message was not persisted to topic {destination} (status: {deliveryReport.Status})."));
             }
 
             return AppResult.Success();
@@ -160,15 +236,16 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to publish message to Kafka topic {Topic}", destination);
-            return AppResult.Failure(EricksonLopez.Result.Error.Failure("Kafka.ProduceException", ex.Message));
+            var sanitized = SecretRedactor.Sanitize(ex.Message);
+            KafkaLog.PublishFailed(_logger, ex, destination);
+            return AppResult.Failure(EricksonLopez.Result.Error.Failure("Kafka.ProduceException", sanitized));
         }
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="messageHandler"/> or <paramref name="options"/> is <see langword="null"/></exception>
-    /// <exception cref="ObjectDisposedException">The transport has been disposed</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="messageHandler"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The transport has been disposed.</exception>
     public ValueTask<AppResult> SubscribeAsync(
         string destination,
         Func<ReadOnlyMemory<byte>, AppMessageMetadata, CancellationToken, ValueTask<TransportAckResult>> messageHandler,
@@ -180,6 +257,17 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
         ArgumentNullException.ThrowIfNull(messageHandler);
         ArgumentNullException.ThrowIfNull(options);
 
+        if (_subscriptions.TryRemove(destination, out var previousCts))
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _subscriptions[destination] = cts;
 
@@ -188,31 +276,65 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             BootstrapServers = _options.BootstrapServers,
             GroupId = _options.GroupId,
             EnableAutoCommit = _options.EnableAutoCommit,
-            AutoOffsetReset = AutoOffsetReset.Earliest
+            AutoOffsetReset = _options.AutoOffsetReset
         };
+        ApplySecurityConfig(consumerConfig, _options);
 
         var task = Task.Run(async () =>
         {
             using var consumer = _consumerFactory(consumerConfig);
             consumer.Subscribe(destination);
 
-            int maxConcurrency = Math.Max(1, options.MaxConcurrency);
+            var maxConcurrency = Math.Max(1, options.MaxConcurrency);
             using var semaphore = maxConcurrency > 1 ? new SemaphoreSlim(maxConcurrency, maxConcurrency) : null;
             var inFlightTasks = new ConcurrentDictionary<Task, byte>();
-            var consumerSyncLock = new object();
+            var consumerSyncLock = new Lock();
+            CancellationTokenSource? activePollCts = null;
+
+            void WakePollLoop()
+            {
+                var currentPoll = Volatile.Read(ref activePollCts);
+                if (currentPoll is not null)
+                {
+                    try
+                    {
+                        currentPoll.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // Poll iteration already finished.
+                    }
+                }
+            }
 
             try
             {
                 while (!cts.Token.IsCancellationRequested)
                 {
                     ConsumeResult<string, byte[]>? consumeResult;
-                    lock (consumerSyncLock)
+                    using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                    Volatile.Write(ref activePollCts, pollCts);
+                    pollCts.CancelAfter(50);
+
+                    try
                     {
-                        consumeResult = consumer.Consume(cts.Token);
+                        lock (consumerSyncLock)
+                        {
+                            consumeResult = consumer.Consume(pollCts.Token);
+                        }
                     }
+                    catch (OperationCanceledException) when (pollCts.IsCancellationRequested && !cts.Token.IsCancellationRequested)
+                    {
+                        continue;
+                    }
+                    finally
+                    {
+                        Interlocked.CompareExchange(ref activePollCts, null, pollCts);
+                    }
+
                     if (consumeResult?.Message is not null)
                     {
-                        var headersDict = new Dictionary<string, string>();
+                        var headersDict = new Dictionary<string, string>(StringComparer.Ordinal);
                         if (consumeResult.Message.Headers is not null)
                         {
                             foreach (var h in consumeResult.Message.Headers)
@@ -224,62 +346,112 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
                             }
                         }
 
+                        var timestamp = consumeResult.Message.Timestamp.Type != TimestampType.NotAvailable
+                            ? new DateTimeOffset(DateTime.SpecifyKind(consumeResult.Message.Timestamp.UtcDateTime, DateTimeKind.Utc))
+                            : DateTimeOffset.UtcNow;
+
                         var metadata = new AppMessageMetadata(
                             MessageId: GetHeaderValue(consumeResult.Message.Headers, "message-id") ?? Guid.NewGuid().ToString("N"),
                             MessageType: GetHeaderValue(consumeResult.Message.Headers, "message-type") ?? "KafkaMessage",
-                            Timestamp: DateTimeOffset.UtcNow,
+                            Timestamp: timestamp,
                             CorrelationId: GetHeaderValue(consumeResult.Message.Headers, "correlation-id") ?? Guid.NewGuid().ToString("N"),
                             CausationId: GetHeaderValue(consumeResult.Message.Headers, "causation-id"),
                             TraceParent: GetHeaderValue(consumeResult.Message.Headers, "traceparent"),
                             TenantId: GetHeaderValue(consumeResult.Message.Headers, "tenant-id"),
                             PartitionKey: consumeResult.Message.Key,
                             ContentType: GetHeaderValue(consumeResult.Message.Headers, "content-type") ?? "application/json",
-                            SchemaVersion: int.TryParse(GetHeaderValue(consumeResult.Message.Headers, "schema-version"), System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 1,
+                            SchemaVersion: int.TryParse(GetHeaderValue(consumeResult.Message.Headers, "schema-version"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : 1,
                             Headers: headersDict);
 
                         if (semaphore is null)
                         {
-                            var ackResult = await messageHandler(consumeResult.Message.Value, metadata, cts.Token);
-                            if (ackResult == TransportAckResult.Ack && !_options.EnableAutoCommit)
+                            var ackResult = await messageHandler(consumeResult.Message.Value, metadata, cts.Token).ConfigureAwait(false);
+                            if (!_options.EnableAutoCommit)
                             {
-                                lock (consumerSyncLock)
+                                if (ackResult == TransportAckResult.Ack || ackResult == TransportAckResult.DeadLetter)
                                 {
-                                    consumer.Commit(consumeResult);
+                                    try
+                                    {
+                                        lock (consumerSyncLock)
+                                        {
+                                            consumer.Commit(consumeResult);
+                                        }
+                                    }
+                                    catch (KafkaException ex)
+                                    {
+                                        KafkaLog.OffsetCommitFailed(_logger, ex, destination);
+                                    }
+                                }
+                                else if (ackResult == TransportAckResult.NackRequeue)
+                                {
+                                    try
+                                    {
+                                        lock (consumerSyncLock)
+                                        {
+                                            consumer.Seek(consumeResult.TopicPartitionOffset);
+                                        }
+                                    }
+                                    catch (KafkaException ex)
+                                    {
+                                        KafkaLog.OffsetSeekFailed(_logger, ex, destination);
+                                    }
                                 }
                             }
                         }
                         else
                         {
-                            var tracker = PartitionTrackers.GetOrAdd(consumeResult.TopicPartition, _ => new PartitionOffsetTracker());
+                            var tracker = PartitionTrackers.GetOrAdd(
+                                consumeResult.TopicPartition,
+                                tp => new PartitionOffsetTracker(
+                                    _options.MaxPendingOffsetsPerPartition,
+                                    _options.AllowOffsetGapBridgingOnOverflow,
+                                    (gapStart, gapEnd) => KafkaLog.OffsetGapBridged(_logger, gapStart, gapEnd, tp)));
                             tracker.Track(consumeResult.Offset.Value);
 
-                            await semaphore.WaitAsync(cts.Token);
-                            var task = Task.Run(async () =>
+                            await semaphore.WaitAsync(cts.Token).ConfigureAwait(false);
+                            var capturedResult = consumeResult;
+                            var workerTask = Task.Run(async () =>
                             {
                                 try
                                 {
-                                    var ackResult = await messageHandler(consumeResult.Message.Value, metadata, cts.Token);
-                                    if (ackResult == TransportAckResult.Ack && !_options.EnableAutoCommit)
+                                    var ackResult = await messageHandler(capturedResult.Message.Value, metadata, cts.Token).ConfigureAwait(false);
+                                    if ((ackResult == TransportAckResult.Ack || ackResult == TransportAckResult.DeadLetter) && !_options.EnableAutoCommit)
                                     {
-                                        var nextOffset = tracker.MarkCompleted(consumeResult.Offset.Value);
-                                        if (nextOffset.HasValue)
+                                        if (PartitionTrackers.TryGetValue(capturedResult.TopicPartition, out var activeTracker) &&
+                                            ReferenceEquals(activeTracker, tracker))
                                         {
-                                            lock (consumerSyncLock)
+                                            var nextOffset = tracker.MarkCompleted(capturedResult.Offset.Value);
+                                            if (nextOffset.HasValue)
                                             {
-                                                consumer.Commit(new[] { new TopicPartitionOffset(consumeResult.TopicPartition, new Offset(nextOffset.Value)) });
+                                                WakePollLoop();
+                                                try
+                                                {
+                                                    lock (consumerSyncLock)
+                                                    {
+                                                        if (PartitionTrackers.TryGetValue(capturedResult.TopicPartition, out var stillOwned) &&
+                                                            ReferenceEquals(stillOwned, tracker))
+                                                        {
+                                                            consumer.Commit([new TopicPartitionOffset(capturedResult.TopicPartition, new Offset(nextOffset.Value))]);
+                                                        }
+                                                    }
+                                                }
+                                                catch (KafkaException ex)
+                                                {
+                                                    KafkaLog.ConcurrentOffsetCommitFailed(_logger, ex, capturedResult.TopicPartition, nextOffset.Value);
+                                                }
                                             }
                                         }
                                     }
                                     else if (!_options.EnableAutoCommit)
                                     {
-                                        tracker.MarkFailed(consumeResult.Offset.Value);
+                                        tracker.MarkFailed(capturedResult.Offset.Value);
                                     }
                                 }
                                 catch
                                 {
                                     if (!_options.EnableAutoCommit)
                                     {
-                                        tracker.MarkFailed(consumeResult.Offset.Value);
+                                        tracker.MarkFailed(capturedResult.Offset.Value);
                                     }
                                 }
                                 finally
@@ -288,8 +460,8 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
                                 }
                             }, cts.Token);
 
-                            inFlightTasks.TryAdd(task, 0);
-                            _ = task.ContinueWith(t => inFlightTasks.TryRemove(t, out _), TaskContinuationOptions.ExecuteSynchronously);
+                            inFlightTasks.TryAdd(workerTask, 0);
+                            _ = workerTask.ContinueWith(t => inFlightTasks.TryRemove(t, out _), TaskContinuationOptions.ExecuteSynchronously);
                         }
                     }
                 }
@@ -300,7 +472,7 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error processing Kafka stream on topic {Topic}", destination);
+                KafkaLog.StreamProcessingError(_logger, ex, destination);
             }
             finally
             {
@@ -308,13 +480,13 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
                 {
                     try
                     {
-                        await Task.WhenAll(inFlightTasks.Keys);
+                        await Task.WhenAll(inFlightTasks.Keys).ConfigureAwait(false);
                     }
                     catch (Exception)
                     {
-                        // Suppress background task faults during shutdown.
                     }
                 }
+
                 lock (consumerSyncLock)
                 {
                     consumer.Close();
@@ -338,12 +510,19 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
     }
 
     /// <summary>
-    /// Asynchronously releases the resources used by this instance.
+    /// Asynchronously cancels active consumer subscriptions, flushes pending producer records, and disposes the Kafka producer.
     /// </summary>
-    /// <returns>A value task representing the asynchronous disposal operation.</returns>
+    /// <remarks>
+    /// Calling this method multiple times is safe and idempotent; subsequent calls after disposal complete immediately.
+    /// </remarks>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous disposal operation.</returns>
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
 
         foreach (var cts in _subscriptions.Values)
@@ -354,7 +533,6 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             }
             catch (ObjectDisposedException)
             {
-                // Ignore already disposed token source.
             }
         }
 
@@ -364,7 +542,6 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
         }
         catch (Exception)
         {
-            // Suppress background task faults during shutdown.
         }
 
         foreach (var cts in _subscriptions.Values)
@@ -375,7 +552,6 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             }
             catch (ObjectDisposedException)
             {
-                // Ignore already disposed token source.
             }
         }
 
@@ -383,15 +559,31 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
         _backgroundTasks.Clear();
         PartitionTrackers.Clear();
 
+        try
+        {
+            _producer.Flush(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception)
+        {
+            // Ignore flush errors during disposal.
+        }
+
         _producer.Dispose();
     }
 
     /// <summary>
-    /// Releases the resources used by this instance.
+    /// Cancels active consumer subscriptions and disposes the Kafka producer.
     /// </summary>
+    /// <remarks>
+    /// Calling this method multiple times is safe and idempotent; subsequent calls after disposal complete immediately.
+    /// </remarks>
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
 
         foreach (var cts in _subscriptions.Values)
@@ -402,12 +594,9 @@ public sealed class KafkaMessageTransport : IMessageTransport, IAsyncDisposable,
             }
             catch (ObjectDisposedException)
             {
-                // Ignore already disposed token source.
             }
         }
-        
-        // Cannot safely await or dispose CTS here due to background tasks running
+
         _producer.Dispose();
     }
 }
-

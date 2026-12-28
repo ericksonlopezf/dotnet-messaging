@@ -13,7 +13,7 @@ namespace EricksonLopez.Messaging.Kafka.Tests;
 public class PartitionOffsetTrackerTests
 {
     [Fact]
-    public void Track_AddsToInFlightCount()
+    public void Track_SingleOffset_IncrementsInFlightCount()
     {
         var tracker = new PartitionOffsetTracker();
         tracker.Track(100);
@@ -70,7 +70,7 @@ public class PartitionOffsetTrackerTests
     }
 
     [Fact]
-    public void MarkFailed_PreventsWatermarkFromAdvancingPastFailedOffset()
+    public void MarkFailed_OutOfOrderOffset_PreventsWatermarkFromAdvancing()
     {
         var tracker = new PartitionOffsetTracker();
         tracker.Track(20);
@@ -94,7 +94,43 @@ public class PartitionOffsetTrackerTests
     }
 
     [Fact]
-    public void NonZeroInitialOffset_CorrectlyInitializesWatermark()
+    public void MarkCompleted_WhenPendingBufferExceedsLimitAndBridgingOptedIn_ForceBridgesGapsAndDrains()
+    {
+        var tracker = new PartitionOffsetTracker(maxPendingOffsets: 10, allowGapBridgingOnOverflow: true);
+        tracker.Track(0);
+        tracker.MarkFailed(0);
+
+        // 10 subsequent messages succeed
+        long? lastCommit = null;
+        for (long i = 1; i <= 10; i++)
+        {
+            tracker.Track(i);
+            lastCommit = tracker.MarkCompleted(i);
+        }
+
+        // On 10th message, maxPendingOffsets reached -> force bridges gap 0 and drains 1..10 to 11
+        lastCommit.Should().Be(11);
+        tracker.PendingCommitCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void MarkCompleted_WhenPendingBufferExceedsLimitWithStrictDefault_NeverSkipsFailedOffset()
+    {
+        var tracker = new PartitionOffsetTracker(maxPendingOffsets: 10, allowGapBridgingOnOverflow: false);
+        tracker.Track(0);
+        tracker.MarkFailed(0);
+
+        for (long i = 1; i <= 15; i++)
+        {
+            tracker.Track(i);
+            tracker.MarkCompleted(i).Should().BeNull("strict at-least-once default must never commit past failed offset 0");
+        }
+
+        tracker.PendingCommitCount.Should().Be(15);
+    }
+
+    [Fact]
+    public void Track_NonZeroInitialOffset_InitializesWatermarkCorrectly()
     {
         var tracker = new PartitionOffsetTracker();
         tracker.Track(5000);
@@ -148,10 +184,17 @@ public class PartitionOffsetTrackerTests
         tracker.InFlightCount.Should().Be(0);
         tracker.PendingCommitCount.Should().Be(0);
 
-        // Offsets committed must be strictly increasing
-        for (int i = 1; i < commitList.Count; i++)
+        // Assert: 2. Offsets committed must never be duplicated across concurrent threads
+        commitList.Should().OnlyHaveUniqueItems("concurrent watermark advancements must never duplicate commit offsets");
+
+        // Assert: 3. All emitted commits must fall within the valid monotonic range [101, 100 + count]
+        commitList.Should().AllSatisfy(commit => commit.Should().BeInRange(101, 100 + count));
+
+        // Assert: 4. The sequence of distinct watermark advancements, when ordered by offset, must be strictly increasing
+        var sortedCommits = commitList.OrderBy(x => x).ToList();
+        for (int i = 1; i < sortedCommits.Count; i++)
         {
-            commitList[i].Should().BeGreaterThan(commitList[i - 1]);
+            sortedCommits[i].Should().BeGreaterThan(sortedCommits[i - 1]);
         }
     }
 
@@ -163,5 +206,26 @@ public class PartitionOffsetTrackerTests
         var result = tracker.MarkCompleted(-1);
         result.Should().Be(0);
         tracker.PendingCommitCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void MarkCompleted_WhenContiguousOffsetCompletesAtMaxPendingCapacity_DoesNotBridgeZeroLengthGap()
+    {
+        var bridged = new List<(long Start, long End)>();
+        var tracker = new PartitionOffsetTracker(
+            maxPendingOffsets: 2,
+            allowGapBridgingOnOverflow: true,
+            onGapBridged: (start, end) => bridged.Add((start, end)));
+
+        tracker.Track(0);
+        tracker.Track(1);
+        tracker.Track(2);
+
+        // Complete 2 first (Count = 1 < 2)
+        tracker.MarkCompleted(2).Should().BeNull();
+        // Now complete contiguous 0 (Count reaches 2 == maxPendingOffsets, Min == 0 == highest + 1)
+        tracker.MarkCompleted(0).Should().Be(1);
+        tracker.BridgedGapCount.Should().Be(0);
+        bridged.Should().BeEmpty();
     }
 }

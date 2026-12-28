@@ -25,7 +25,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\EricksonLopez.Messaging.Abstractions\EricksonLopez.Messaging.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\EricksonLopez.Messaging.Events\EricksonLopez.Messaging.Events.csproj" />
-    <ProjectReference Include="..\..\..\dotnet-events\src\EricksonLopez.Events.Contracts\EricksonLopez.Events.Contracts.csproj" Condition="Exists('..\..\..\dotnet-events\src\EricksonLopez.Events.Contracts\EricksonLopez.Events.Contracts.csproj')" />
+    <PackageReference Include="EricksonLopez.Events.Contracts" />
+    <PackageReference Include="EricksonLopez.Events.CloudEvents" />
   </ItemGroup>
 </Project>
 

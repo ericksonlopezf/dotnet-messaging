@@ -6,9 +6,6 @@ namespace EricksonLopez.Messaging.Tests.Common;
 
 using EricksonLopez.Messaging.Contracts;
 
-/// <summary>
-/// Fluent test builder for constructing configured <see cref="MessageEnvelope{T}"/> instances.
-/// </summary>
 public sealed class MessageEnvelopeBuilder<T> where T : class, IMessage
 {
     private T? _payload;
@@ -22,99 +19,66 @@ public sealed class MessageEnvelopeBuilder<T> where T : class, IMessage
     private int _schemaVersion = 1;
     private readonly Dictionary<string, string> _headers = new();
 
-    /// <summary>
-    /// Sets the payload instance.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithPayload(T payload)
     {
         _payload = payload ?? throw new ArgumentNullException(nameof(payload));
         return this;
     }
 
-    /// <summary>
-    /// Sets the message type identifier.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithMessageType(string messageType)
     {
         _messageType = messageType ?? throw new ArgumentNullException(nameof(messageType));
         return this;
     }
 
-    /// <summary>
-    /// Sets the correlation identifier.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithCorrelationId(string? correlationId)
     {
         _correlationId = correlationId;
         return this;
     }
 
-    /// <summary>
-    /// Sets the causation identifier.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithCausationId(string? causationId)
     {
         _causationId = causationId;
         return this;
     }
 
-    /// <summary>
-    /// Sets the W3C traceparent context.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithTraceParent(string? traceParent)
     {
         _traceParent = traceParent;
         return this;
     }
 
-    /// <summary>
-    /// Sets the multi-tenant identifier.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithTenantId(string? tenantId)
     {
         _tenantId = tenantId;
         return this;
     }
 
-    /// <summary>
-    /// Sets the partition key.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithPartitionKey(string? partitionKey)
     {
         _partitionKey = partitionKey;
         return this;
     }
 
-    /// <summary>
-    /// Sets the content type.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithContentType(string contentType)
     {
         _contentType = contentType ?? throw new ArgumentNullException(nameof(contentType));
         return this;
     }
 
-    /// <summary>
-    /// Sets the schema version.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithSchemaVersion(int schemaVersion)
     {
         _schemaVersion = schemaVersion;
         return this;
     }
 
-    /// <summary>
-    /// Appends a custom header key-value pair.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithHeader(string key, string value)
     {
         _headers[key] = value;
         return this;
     }
 
-    /// <summary>
-    /// Appends multiple custom headers.
-    /// </summary>
     public MessageEnvelopeBuilder<T> WithHeaders(IDictionary<string, string> headers)
     {
         if (headers != null)
@@ -127,9 +91,6 @@ public sealed class MessageEnvelopeBuilder<T> where T : class, IMessage
         return this;
     }
 
-    /// <summary>
-    /// Builds the configured <see cref="MessageEnvelope{T}"/> instance.
-    /// </summary>
     public MessageEnvelope<T> Build()
     {
         if (_payload == null)

@@ -204,7 +204,7 @@ public class MessageConsumerTests
     }
 
     [Fact]
-    public async Task OnRawMessageReceivedAsync_WhenDispatchFailsFunctionally_LogsWarningAndReturnsAck()
+    public async Task OnRawMessageReceivedAsync_WhenDispatchFailsFunctionally_LogsWarningAndReturnsNackRequeue()
     {
         var transport = Substitute.For<IMessageTransport>();
         var dispatcher = Substitute.For<IMessageDispatcher>();
@@ -243,8 +243,8 @@ public class MessageConsumerTests
         // Act
         var ackResult = await callback!(new byte[] { 1 }, TransportMessageMetadata.Create("order.created"), CancellationToken.None);
 
-        // Assert (Functional failures are Acked so poison messages don't block the queue)
-        ackResult.Should().Be(TransportAckResult.Ack);
+        // Assert (Functional failures are Nacked per default UnhandledFailureAckResult=NackRequeue to prevent message loss)
+        ackResult.Should().Be(TransportAckResult.NackRequeue);
         logger.Entries.Should().Contain(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning &&
             e.Message.Contains("Message processing returned failure: Invalid total"));
     }
@@ -880,7 +880,7 @@ public class MessageConsumerTests
     }
 
     [Fact]
-    public async Task Callback_WhenDeadLetterQueueThrows_LogsErrorAndReturnsDeadLetter()
+    public async Task Callback_WhenDeadLetterQueueThrows_LogsErrorAndReturnsNackRequeue()
     {
         var transport = Substitute.For<IMessageTransport>();
         var dispatcher = Substitute.For<IMessageDispatcher>();
@@ -925,7 +925,8 @@ public class MessageConsumerTests
 
         var ack = await callback!(new byte[] { 1 }, TransportMessageMetadata.Create("order.dlqfail"), CancellationToken.None);
 
-        ack.Should().Be(TransportAckResult.DeadLetter);
+        // INV-03 / ELM-ADV-039: When IDeadLetterQueue fails, never confirm/discard as DeadLetter; preserve via NackRequeue.
+        ack.Should().Be(TransportAckResult.NackRequeue);
     }
 
     [Fact]
@@ -967,6 +968,46 @@ public class MessageConsumerTests
         var ack = await callback!(new byte[] { 1 }, TransportMessageMetadata.Create("order.ackonfailure"), CancellationToken.None);
 
         ack.Should().Be(TransportAckResult.Ack);
+    }
+
+    [Fact]
+    public async Task Callback_WhenDefaultOptionsAndNoDlq_ReturnsNackRequeue()
+    {
+        var transport = Substitute.For<IMessageTransport>();
+        var dispatcher = Substitute.For<IMessageDispatcher>();
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        var scope = Substitute.For<IServiceScope>();
+        var sp = Substitute.For<IServiceProvider>();
+
+        scope.ServiceProvider.Returns(sp);
+        scopeFactory.CreateScope().Returns(scope);
+
+        Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>>? callback = null;
+        await transport.SubscribeAsync(
+            "topic.nackonfailure",
+            Arg.Do<Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>>>(cb => callback = cb),
+            Arg.Any<TransportSubscriptionOptions>(),
+            Arg.Any<CancellationToken>());
+
+        dispatcher.DispatchAsync(
+            "order.nackonfailure",
+            Arg.Any<ReadOnlyMemory<byte>>(),
+            Arg.Any<TransportMessageMetadata>(),
+            sp,
+            Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Result>(Result.Failure(Error.Failure("Order.Invalid", "Bad format"))));
+
+        var consumer = new MessageConsumer(
+            transport,
+            dispatcher,
+            scopeFactory,
+            subscribedDestinations: new[] { "topic.nackonfailure" });
+
+        await consumer.StartAsync();
+
+        var ack = await callback!(new byte[] { 1 }, TransportMessageMetadata.Create("order.nackonfailure"), CancellationToken.None);
+
+        ack.Should().Be(TransportAckResult.NackRequeue);
     }
 
     [Fact]
@@ -1137,7 +1178,8 @@ public class MessageConsumerTests
 
         var ack = await callback!(new byte[] { 1 }, TransportMessageMetadata.Create("msg.type"), CancellationToken.None);
 
-        ack.Should().Be(TransportAckResult.DeadLetter);
+        // INV-03 / ELM-ADV-039: Failing DLQ forwarding must return NackRequeue so the message is never silently lost.
+        ack.Should().Be(TransportAckResult.NackRequeue);
         logger.Entries.Should().Contain(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error &&
             e.Exception == dlqEx &&
             e.Message.Contains("Failed to forward failed message"));

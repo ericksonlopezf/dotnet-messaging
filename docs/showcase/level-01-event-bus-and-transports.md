@@ -54,6 +54,7 @@ The transport layer is swappable via DI without changing handler or publisher co
 
 ```csharp
 builder.Services.AddMessaging();
+builder.Services.AddSingleton<IJsonTypeInfoResolver>(ShowcaseJsonContext.Default);
 builder.Services.AddMessageHandler<OrderCreatedEvent, OrderCreatedHandler>();
 ```
 
@@ -81,7 +82,7 @@ builder.Services.AddAzureServiceBusMessagingTransport(options =>
     options.ConnectionString = "Endpoint=sb://your-namespace.servicebus.windows.net/...";
     // Or Managed Identity:
     // options.FullyQualifiedNamespace = "your-namespace.servicebus.windows.net";
-    // options.TokenCredential = new DefaultAzureCredential();
+    // options.Credential = new DefaultAzureCredential();
 });
 builder.Services.AddMessageHandler<OrderCreatedEvent, OrderCreatedHandler>();
 ```

@@ -24,7 +24,7 @@ namespace EricksonLopez.Messaging.Tests.Remediation;
 using Error = EricksonLopez.Result.Error;
 using Result = EricksonLopez.Result.Result;
 
-public sealed class MegaAuditRemediationRegressionTests
+public sealed class MessagingRemediationRegressionTests
 {
     private sealed class FastTimeProvider : TimeProvider
     {
@@ -41,8 +41,6 @@ public sealed class MegaAuditRemediationRegressionTests
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
-
-    // --- FINDING-01: Schema Upcasting End-to-End ---
 
     [MessageType("orders.created.v1")]
     public sealed record LegacyOrderV1(Guid OrderId, decimal Amount) : IMessage;
@@ -112,8 +110,6 @@ public sealed class MegaAuditRemediationRegressionTests
         v2Handler.ReceivedMessage.Currency.Should().Be("USD");
     }
 
-    // --- FINDING-02: Silent Message Loss on Host Shutdown ---
-
     [Fact]
     public async Task Finding02_HostShutdown_CancelledMessage_ReturnsNackRequeue()
     {
@@ -156,8 +152,6 @@ public sealed class MegaAuditRemediationRegressionTests
         ackResult.Should().Be(TransportAckResult.NackRequeue);
     }
 
-    // --- FINDING-03: Poison Messages & Functional Failures routed to DLQ ---
-
     [Fact]
     public async Task Finding03_MessageConsumer_OnFunctionalFailure_RoutesToDeadLetterQueue()
     {
@@ -197,17 +191,15 @@ public sealed class MegaAuditRemediationRegressionTests
 
         var ackResult = await task;
 
-        // Assert: Routed to DLQ and returned DeadLetter!
+        // Assert: Routed to custom IDeadLetterQueue and source message acknowledged cleanly (preventing double-DLQ on native broker DLQs per ELM-ADV-040)!
         await dlq.Received(1).ForwardRawToDeadLetterAsync(
             Arg.Is<ReadOnlyMemory<byte>>(p => p.Length == 2),
             Arg.Is<DeadLetterReason>(r => r.ReasonCode == "Messaging.InvalidPayload"),
             metadata,
             Arg.Any<CancellationToken>());
 
-        ackResult.Should().Be(TransportAckResult.DeadLetter);
+        ackResult.Should().Be(TransportAckResult.Ack);
     }
-
-    // --- FINDING-04: Retry Integer Overflow with attempts >= 31 ---
 
     [Fact]
     public async Task Finding04_RetryMiddleware_AttemptOver30_DoesNotOverflowOrThrowArgumentOutOfRange()
@@ -244,8 +236,6 @@ public sealed class MegaAuditRemediationRegressionTests
         attemptCount.Should().Be(33);
     }
 
-    // --- FINDING-06: PartitionKey Attribute Extraction ---
-
     public sealed record OrderPlacedWithPartitionKey(
         Guid OrderId,
         [property: PartitionKey] string Region,
@@ -276,8 +266,6 @@ public sealed class MegaAuditRemediationRegressionTests
         capturedMetadata.Should().NotBeNull();
         capturedMetadata!.PartitionKey.Should().Be("us-east-1");
     }
-
-    // --- FINDING-07: IHandlerRegistration Decoupled from Concrete Dispatcher ---
 
     private sealed class CustomHandlerRegistry : IHandlerRegistry
     {
@@ -325,8 +313,6 @@ public sealed class MegaAuditRemediationRegressionTests
         registry.Registered.Should().BeTrue();
     }
 
-    // --- FINDING-08: HandlerTimeoutMiddleware Updates Context CancellationToken ---
-
     [Fact]
     public async Task Finding08_HandlerTimeoutMiddleware_UpdatesContextCancellationToken()
     {
@@ -359,8 +345,6 @@ public sealed class MegaAuditRemediationRegressionTests
         context.CancellationToken.Should().Be(CancellationToken.None); // Restored after finally
     }
 
-    // --- FINDING-09: MessageContext Items Lazy Initialization ---
-
     [Fact]
     public void Finding09_MessageContext_Items_IsLazilyInitialized()
     {
@@ -379,8 +363,6 @@ public sealed class MegaAuditRemediationRegressionTests
         items.Should().NotBeNull();
         field.GetValue(context).Should().NotBeNull();
     }
-
-    // --- FINDING-10: CircuitBreaker Lock-Free Path on Closed State ---
 
     [Fact]
     public async Task Finding10_CircuitBreaker_ClosedState_DoesNotContendLocks()
@@ -404,8 +386,6 @@ public sealed class MegaAuditRemediationRegressionTests
             result.IsSuccess.Should().BeTrue();
         }
     }
-
-    // --- FINDING-11: InMemoryMessageTransport NackRequeue Deadlock Elimination ---
 
     [Fact]
     public async Task Finding11_InMemoryMessageTransport_NackRequeue_DoesNotDeadlockUnderBoundedCapacity()
@@ -454,8 +434,6 @@ public sealed class MegaAuditRemediationRegressionTests
         await transport.DisposeAsync();
     }
 
-    // --- FINDING-13: DefaultMessageDispatcher Pre-Cancellation Check ---
-
     [Fact]
     public async Task Finding13_DefaultMessageDispatcher_PreCancellation_ThrowsImmediately()
     {
@@ -472,8 +450,6 @@ public sealed class MegaAuditRemediationRegressionTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    // --- FINDING-14: MiddlewarePipeline Pre-Cancellation Check ---
-
     [Fact]
     public async Task Finding14_MiddlewarePipeline_PreCancellation_ThrowsImmediately()
     {
@@ -488,8 +464,6 @@ public sealed class MegaAuditRemediationRegressionTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    // --- FINDING-15: PartitionKeyExtractor Open Delegate Binding ---
-
     private sealed record TestPartitionedMessage([property: PartitionKey] string OrderId, decimal Amount);
 
     [Fact]
@@ -500,8 +474,6 @@ public sealed class MegaAuditRemediationRegressionTests
 
         key.Should().Be("ORDER-999");
     }
-
-    // --- FINDING-17: DefaultMessageDispatcher Duplicate Handler Validation ---
 
     private sealed class AlternateOrderV2Handler : IMessageHandler<UpgradedOrderV2>
     {
@@ -532,8 +504,6 @@ public sealed class MegaAuditRemediationRegressionTests
         var act = () => dispatcher.RegisterHandler<UpgradedOrderV2, UpgradedOrderV2Handler>("test.idempotent.type");
         act.Should().NotThrow();
     }
-
-    // --- FINDING-18: MessageConsumer Linked CTS Cancels In-Flight Dispatch on DisposeAsync ---
 
     [Fact]
     public async Task Finding18_MessageConsumer_DisposeAsync_CancelsLinkedTokenAndInFlightDispatch()
@@ -609,7 +579,6 @@ public sealed class MegaAuditRemediationRegressionTests
         ackResult.Should().Be(TransportAckResult.NackRequeue, "cancelled in-flight message must be NackRequeue to avoid broker drop");
     }
 
-    // --- FINDING-15: MessagePublisher Injects Producer Span ID Into Metadata TraceParent (OBS-001) ---
     [Fact]
     public async Task Finding15_MessagePublisher_InjectsProducerActivitySpanId_IntoMetadataTraceParent()
     {
@@ -646,7 +615,6 @@ public sealed class MegaAuditRemediationRegressionTests
         capturedMetadata.TraceParent.Should().StartWith("00-", "traceparent must follow W3C trace context specification");
     }
 
-    // --- FINDING-16: AddMessaging Multiple Invocations Does Not Duplicate Middlewares (API-001) ---
     [Fact]
     public void Finding16_AddMessaging_MultipleCalls_DoesNotDuplicateMiddlewares()
     {
@@ -670,7 +638,6 @@ public sealed class MegaAuditRemediationRegressionTests
         exceptionCount.Should().Be(1);
     }
 
-    // --- FINDING-17: InMemoryMessageTransport Synchronous Dispose Completes Cleanly (CONC-001 / CONC-002) ---
     [Fact]
     public async Task Finding17_InMemoryMessageTransport_Dispose_CompletesCleanlyWithoutObjectDisposedException()
     {
@@ -685,7 +652,6 @@ public sealed class MegaAuditRemediationRegressionTests
         act.Should().NotThrow();
     }
 
-    // --- FINDING-18: MiddlewarePipeline BuildChain executes middlewares in order with zero closures on dispatch (PERF-001 / PERF-002) ---
     [Fact]
     public async Task Finding18_MiddlewarePipeline_BuildChain_ExecutesZeroAllocationChainInCorrectOrder()
     {
@@ -715,7 +681,6 @@ public sealed class MegaAuditRemediationRegressionTests
         executionLog.Should().ContainInOrder("M1:Before", "M2:Before", "M3:Before", "Terminal", "M3:After", "M2:After", "M1:After");
     }
 
-    // --- FINDING-19: MessageConsumer Configurable Unhandled Failure Ack Result (MSG-001) ---
     [Fact]
     public async Task Finding19_MessageConsumer_ConfiguredWithDeadLetterOutcome_ReturnsDeadLetter_WhenNoDLQ()
     {
@@ -763,7 +728,6 @@ public sealed class MegaAuditRemediationRegressionTests
         ackResult.Should().Be(TransportAckResult.DeadLetter);
     }
 
-    // --- FINDING-19: MessagePublisher Whitespace or Empty Destination Falls Back to MessageType ---
     [Fact]
     public async Task Finding19_MessagePublisher_EmptyOrWhitespaceDestination_FallsBackToMessageType()
     {
@@ -819,7 +783,6 @@ public sealed class MegaAuditRemediationRegressionTests
         }
     }
 
-    // --- FINDING-20: MessageConsumer Multiple Sequential Drains (FINDING-CONC-01) ---
     [Fact]
     public async Task Finding20_MessageConsumer_MultipleSequentialDrains_WaitsForNewInFlightMessages()
     {
@@ -896,7 +859,6 @@ public sealed class MegaAuditRemediationRegressionTests
         secondCompleted.Should().BeTrue();
     }
 
-    // --- FINDING-21: DefaultMessageDispatcher Concurrent Conflicting Registration (FINDING-CONC-03) ---
     private sealed class ConflictingHandlerA : IMessageHandler<LegacyOrderV1>
     {
         public ValueTask<Result> HandleAsync(LegacyOrderV1 message, MessageContext context, CancellationToken cancellationToken)
@@ -921,7 +883,7 @@ public sealed class MegaAuditRemediationRegressionTests
 
         int exceptionsThrown = 0;
         var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount * 2 };
-        
+
         Parallel.For(0, 1000, parallelOptions, i =>
         {
             try
@@ -944,7 +906,6 @@ public sealed class MegaAuditRemediationRegressionTests
         exceptionsThrown.Should().Be(0, "conflicting handler registrations are now allowed as Pub/Sub under concurrency");
     }
 
-    // --- FINDING-22: MessageUpcastingMiddleware Transitive Chained Upcasting (FINDING-ARCH-01) ---
     [MessageType("orders.transitive.v1")]
     public sealed record OrderTransitiveV1(Guid Id, decimal Amount) : IMessage;
 

@@ -1,31 +1,53 @@
-# Level 04: Advanced Integration Patterns
+# Level 04: Advanced Integration (Generators, CloudEvents Bridge & Dispatcher)
 
 ## Overview
-Level 04 demonstrates how `EricksonLopez.Messaging` integrates with domain-driven architectures, external event publishing contracts, partitioned messaging topologies, and raw dispatcher infrastructure.
+Level 04 demonstrates compile-time zero-reflection handler and JSON metadata generation via `EricksonLopez.Messaging.Generators`, CNCF CloudEvents v1.0 bridging via `EricksonLopez.Messaging.Events`, `[PartitionKey]` routing, `IKnownMessageTypeRegistry`, and direct dispatcher invocation.
 
 ---
 
-## 1. Domain Event Bridge (`MessagingEventPublisher`)
+## 1. Compile-Time Source Generation (`MessagingIncrementalGenerator`)
 
-When building clean architecture solutions with `EricksonLopez.Events.Contracts`, in-process domain events can be seamlessly relayed across distributed message brokers using `EricksonLopez.Messaging.Events`:
+Referencing `EricksonLopez.Messaging.Generators` with `OutputItemType="Analyzer" ReferenceOutputAssembly="false"` emits `AddGeneratedMessagingHandlers()`, `GeneratedMessagingJsonSerializerContext`, and `GeneratedMessagingPartitionKeyResolver`:
 
 ```csharp
-builder.Services.AddMessaging(...);
+builder.Services.AddMessaging();
+builder.Services.AddGeneratedMessagingHandlers();
+
+var resolver = app.Services.GetRequiredService<IPartitionKeyResolver>();
+var key = resolver.Resolve(new PartitionedOrderMessage(Guid.NewGuid(), "EU-WEST"));
+
+var serializer = new NativeAotJsonSerializer(GeneratedMessagingJsonSerializerContext.Default);
+```
+
+---
+
+## 2. Domain Event & CNCF CloudEvents v1.0 Bridge (`EricksonLopez.Messaging.Events`)
+
+In-process `IEvent` contracts and `IEventEnvelope<TEvent>` wrappers are bridged onto distributed message transports with full CNCF CloudEvents v1.0 support:
+
+```csharp
+builder.Services.AddMessaging();
 builder.Services.AddMessagingEventPublisher(options =>
 {
     options.ThrowOnFailure = false;
+    options.UseCloudEventsEnvelope = true;
+    options.PropagateCloudEventsHeaders = true;
+    options.DefaultSource = "urn:ericksonlopez:messaging:showcase";
+    options.SchemaBaseUri = new Uri("https://schemas.ericksonlopez.dev/events/");
     options.DestinationResolver = type => $"{type.Name.ToLowerInvariant()}.v1";
 });
+
+builder.Services.AddMessagingCloudEventHandler<OrderShippedDomainEvent, OrderShippedEventHandler>();
+builder.Services.AddMessagingCloudEventEnvelopeHandler<OrderShippedDomainEvent, OrderShippedEnvelopeEventHandler>();
 ```
 
-- **`MessagingEventsOptions.ThrowOnFailure`**: Controls whether failed message publications throw exceptions or log structured errors.
-- **`MessagingEventsOptions.DestinationResolver`**: Computes the topic or queue destination dynamically from the event CLR type.
+`MessagingEventPublisher` exposes `PublishAsync<TEvent>`, `PublishEnvelopeAsync<TEvent>`, and `PublishCloudEventAsync<TEvent>`, while `CloudEventMessageHandlerAdapter<TEvent>` unwraps incoming `CloudEvent<TEvent>` payloads back into ambient `EventContext`.
 
 ---
 
-## 2. Partition Key Routing (`[PartitionKeyAttribute]`)
+## 3. Partition Key Routing (`[PartitionKey]`)
 
-For distributed stream brokers (Apache Kafka, Azure Service Bus Sessions, AWS SQS FIFO), strict in-order processing is achieved by decorating partitioning properties with `[PartitionKey]`:
+For distributed stream brokers (Apache Kafka, Azure Service Bus Sessions, AWS SQS FIFO) and partitioned in-memory channels, strict in-order processing is achieved by decorating partitioning properties with `[PartitionKey]`:
 
 ```csharp
 [MessageType("orders.partitioned.v1")]
@@ -34,27 +56,16 @@ public sealed record PartitionedOrderMessage(
     [property: PartitionKey] string Region) : IMessage;
 ```
 
-When publishing, the partition key is attached directly to the message routing metadata:
-
-```csharp
-var options = new MessagePublishOptions
-{
-    Destination = "orders.partitioned.topic",
-    PartitionKey = message.Region
-};
-
-await publisher.PublishAsync(message, options, cancellationToken);
-```
-
 ---
 
-## 3. Direct Low-Level Dispatch (`IMessageDispatcher`)
-
-While `IMessageConsumer` manages subscription loops automatically, infrastructure adapters (e.g., custom webhook endpoints or legacy protocol gateways) can invoke `IMessageDispatcher` directly:
+## 4. Direct Low-Level Dispatch & `IKnownMessageTypeRegistry`
 
 ```csharp
 var dispatcher = serviceProvider.GetRequiredService<IMessageDispatcher>();
-var serializer = serviceProvider.GetRequiredService<IMessageSerializer>();
+if (dispatcher is IKnownMessageTypeRegistry knownRegistry)
+{
+    bool known = knownRegistry.IsKnownMessageType("ping.v1");
+}
 
 ReadOnlyMemory<byte> payload = serializer.Serialize(ping);
 var metadata = TransportMessageMetadata.Create("ping.v1", correlationId: "corr-001");

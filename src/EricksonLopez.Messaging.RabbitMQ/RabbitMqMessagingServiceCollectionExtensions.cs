@@ -5,6 +5,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Messaging.Transport.RabbitMQ;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 /// <summary>
 /// Provides extension methods for configuring RabbitMQ messaging transport in an <see cref="IServiceCollection"/>.
@@ -17,7 +18,7 @@ public static class RabbitMqMessagingServiceCollectionExtensions
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configure">The delegate to configure RabbitMQ transport options, if specified.</param>
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddRabbitMqMessagingTransport(
         this IServiceCollection services,
         Action<RabbitMqTransportOptions>? configure = null)
@@ -32,9 +33,15 @@ public static class RabbitMqMessagingServiceCollectionExtensions
             services.Configure(configure);
         }
 
-        services.AddSingleton<IMessageTransport, RabbitMqMessageTransport>();
+        services.RemoveAll<IMessageTransport>();
+        services.RemoveAll<IBatchMessageTransport>();
+        services.RemoveAll<IDeferableMessageTransport>();
+        services.RemoveAll<ITransportReadinessCheck>();
+        services.RemoveAll<RabbitMqMessageTransport>();
+
+        services.AddSingleton<RabbitMqMessageTransport>();
+        services.AddSingleton<IMessageTransport>(static sp => sp.GetRequiredService<RabbitMqMessageTransport>());
+        services.AddSingleton<ITransportReadinessCheck>(static sp => sp.GetRequiredService<RabbitMqMessageTransport>());
         return services;
     }
 }
-
-

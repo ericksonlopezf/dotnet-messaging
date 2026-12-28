@@ -1,19 +1,17 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-
-namespace EricksonLopez.Messaging.Dispatch;
-
-using System.Diagnostics;
-using System.Reflection;
-using EricksonLopez.Messaging.Attributes;
 using EricksonLopez.Messaging.Contracts;
 using EricksonLopez.Messaging.Diagnostics;
 using EricksonLopez.Messaging.Serialization;
 using EricksonLopez.Messaging.Transport;
+namespace EricksonLopez.Messaging.Dispatch;
+
 using EricksonLopez.Result;
 
 /// <summary>
@@ -36,7 +34,7 @@ public sealed class MessagePublisher : IMessagePublisher
     /// <param name="transport">The message transport implementation.</param>
     /// <param name="serializer">The message serializer used for encoding message payloads.</param>
     /// <param name="partitionKeyResolvers">Optional list of partition key resolvers for AOT-safe extraction.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="transport"/> or <paramref name="serializer"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="transport"/> or <paramref name="serializer"/> is <see langword="null"/>.</exception>
     public MessagePublisher(
         IMessageTransport transport,
         IMessageSerializer serializer,
@@ -73,7 +71,9 @@ public sealed class MessagePublisher : IMessagePublisher
             traceParent: traceParent,
             tenantId: options?.TenantId,
             partitionKey: partitionKey,
-            headers: options?.Headers);
+            schemaVersion: options?.SchemaVersion ?? 1,
+            headers: options?.Headers,
+            messageId: options?.MessageId);
 
         if (activity is not null)
         {
@@ -92,10 +92,12 @@ public sealed class MessagePublisher : IMessagePublisher
         }
         catch (Exception ex)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            var sanitized = SecretRedactor.Sanitize(ex.Message);
+            activity?.SetStatus(ActivityStatusCode.Error, sanitized);
+            MessagingDiagnostics.MessagesPublishFailed.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
             return Result.Failure(Error.Validation(
                 code: SerializationFailedErrorCode,
-                description: $"Failed to serialize message of type '{typeof(TMessage).FullName}': {ex.Message}"));
+                description: $"Failed to serialize message of type '{typeof(TMessage).FullName}': {sanitized}"));
         }
 
         var result = await _transport.PublishRawAsync(destination, payload, metadata, cancellationToken).ConfigureAwait(false);
@@ -103,19 +105,20 @@ public sealed class MessagePublisher : IMessagePublisher
         if (result.IsSuccess)
         {
             activity?.SetStatus(ActivityStatusCode.Ok);
-            MessagingDiagnostics.MessagesPublished.Add(1);
+            MessagingDiagnostics.MessagesPublished.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
         }
         else
         {
-            activity?.SetStatus(ActivityStatusCode.Error, result.Error.Description);
+            activity?.SetStatus(ActivityStatusCode.Error, SecretRedactor.Sanitize(result.Error.Description));
+            MessagingDiagnostics.MessagesPublishFailed.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
         }
 
         return result;
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentNullException"><paramref name="message"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="message"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public async ValueTask<Result> SendAsync<TMessage>(
         TMessage message,
         string destination,
@@ -140,7 +143,9 @@ public sealed class MessagePublisher : IMessagePublisher
             traceParent: traceParent,
             tenantId: options?.TenantId,
             partitionKey: partitionKey,
-            headers: options?.Headers);
+            schemaVersion: options?.SchemaVersion ?? 1,
+            headers: options?.Headers,
+            messageId: options?.MessageId);
 
         if (activity is not null)
         {
@@ -159,10 +164,12 @@ public sealed class MessagePublisher : IMessagePublisher
         }
         catch (Exception ex)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            var sanitized = SecretRedactor.Sanitize(ex.Message);
+            activity?.SetStatus(ActivityStatusCode.Error, sanitized);
+            MessagingDiagnostics.MessagesPublishFailed.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
             return Result.Failure(Error.Validation(
                 code: SerializationFailedErrorCode,
-                description: $"Failed to serialize message of type '{typeof(TMessage).FullName}': {ex.Message}"));
+                description: $"Failed to serialize message of type '{typeof(TMessage).FullName}': {sanitized}"));
         }
 
         var result = await _transport.PublishRawAsync(destination, payload, metadata, cancellationToken).ConfigureAwait(false);
@@ -170,18 +177,19 @@ public sealed class MessagePublisher : IMessagePublisher
         if (result.IsSuccess)
         {
             activity?.SetStatus(ActivityStatusCode.Ok);
-            MessagingDiagnostics.MessagesPublished.Add(1);
+            MessagingDiagnostics.MessagesPublished.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
         }
         else
         {
-            activity?.SetStatus(ActivityStatusCode.Error, result.Error.Description);
+            activity?.SetStatus(ActivityStatusCode.Error, SecretRedactor.Sanitize(result.Error.Description));
+            MessagingDiagnostics.MessagesPublishFailed.Add(1, MessagingDiagnostics.CreateMessageTypeTags(metadata.MessageType));
         }
 
         return result;
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentNullException"><paramref name="messages"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="messages"/> is <see langword="null"/>.</exception>
     public async ValueTask<Result> PublishBatchAsync<TMessage>(
         IEnumerable<TMessage> messages,
         MessagePublishOptions? options = null,
@@ -194,93 +202,24 @@ public sealed class MessagePublisher : IMessagePublisher
             ? options.Destination
             : messageType;
 
-        using var activity = MessagingDiagnostics.ActivitySource.StartActivity(
-            name: $"{destination} publish_batch",
-            kind: ActivityKind.Producer);
-
-        var traceParent = Activity.Current?.Id;
-        var batchList = new List<(ReadOnlyMemory<byte> Payload, TransportMessageMetadata Metadata)>();
-        foreach (var message in messages)
-        {
-            if (message is null)
-            {
-                continue;
-            }
-
-            var partitionKey = options?.PartitionKey ?? ResolvePartitionKey(message);
-            var metadata = TransportMessageMetadata.Create(
-                messageType: messageType,
-                correlationId: options?.CorrelationId,
-                causationId: options?.CausationId,
-                traceParent: traceParent,
-                tenantId: options?.TenantId,
-                partitionKey: partitionKey,
-                headers: options?.Headers);
-
-            ReadOnlyMemory<byte> payload;
-            try
-            {
-                payload = _serializer.Serialize(message);
-            }
-            catch (Exception ex)
-            {
-                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-                return Result.Failure(Error.Validation(
-                    code: SerializationFailedErrorCode,
-                    description: $"Failed to serialize batch message of type '{typeof(TMessage).FullName}': {ex.Message}"));
-            }
-
-            batchList.Add((payload, metadata));
-        }
-
-        if (batchList.Count == 0)
-        {
-            return Result.Success();
-        }
-
-        if (activity is not null)
-        {
-            activity.SetTag(MessagingSystemKey, MessagingSystemValue);
-            activity.SetTag(MessagingDestinationNameKey, destination);
-            activity.SetTag(MessagingOperationKey, "publish_batch");
-            activity.SetTag("messaging.batch.count", batchList.Count);
-        }
-
-        Result result;
-        if (_transport is IBatchMessageTransport batchTransport)
-        {
-            result = await batchTransport.PublishBatchRawAsync(destination, batchList, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            result = Result.Success();
-            foreach (var (payload, metadata) in batchList)
-            {
-                var itemResult = await _transport.PublishRawAsync(destination, payload, metadata, cancellationToken).ConfigureAwait(false);
-                if (itemResult.IsFailure)
-                {
-                    result = itemResult;
-                    break;
-                }
-            }
-        }
-
-        if (result.IsSuccess)
-        {
-            activity?.SetStatus(ActivityStatusCode.Ok);
-            MessagingDiagnostics.MessagesPublished.Add(batchList.Count);
-        }
-        else
-        {
-            activity?.SetStatus(ActivityStatusCode.Error, result.Error.Description);
-        }
-
-        return result;
+        return await ExecuteBatchPublishAsync(
+            messages: messages,
+            destination: destination,
+            messageType: messageType,
+            operationName: "publish_batch",
+            correlationId: options?.CorrelationId,
+            causationId: options?.CausationId,
+            tenantId: options?.TenantId,
+            explicitPartitionKey: options?.PartitionKey,
+            schemaVersion: options?.SchemaVersion ?? 1,
+            headers: options?.Headers,
+            explicitMessageId: options?.MessageId,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentNullException"><paramref name="messages"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="messages"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
     public async ValueTask<Result> SendBatchAsync<TMessage>(
         IEnumerable<TMessage> messages,
         string destination,
@@ -292,12 +231,43 @@ public sealed class MessagePublisher : IMessagePublisher
 
         var messageType = ResolveMessageType<TMessage>();
 
+        return await ExecuteBatchPublishAsync(
+            messages: messages,
+            destination: destination,
+            messageType: messageType,
+            operationName: "send_batch",
+            correlationId: options?.CorrelationId,
+            causationId: options?.CausationId,
+            tenantId: options?.TenantId,
+            explicitPartitionKey: options?.PartitionKey,
+            schemaVersion: options?.SchemaVersion ?? 1,
+            headers: options?.Headers,
+            explicitMessageId: options?.MessageId,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<Result> ExecuteBatchPublishAsync<TMessage>(
+        IEnumerable<TMessage> messages,
+        string destination,
+        string messageType,
+        string operationName,
+        string? correlationId,
+        string? causationId,
+        string? tenantId,
+        string? explicitPartitionKey,
+        int schemaVersion,
+        IReadOnlyDictionary<string, string>? headers,
+        string? explicitMessageId,
+        CancellationToken cancellationToken) where TMessage : notnull
+    {
         using var activity = MessagingDiagnostics.ActivitySource.StartActivity(
-            name: $"{destination} send_batch",
+            name: $"{destination} {operationName}",
             kind: ActivityKind.Producer);
 
         var traceParent = Activity.Current?.Id;
         var batchList = new List<(ReadOnlyMemory<byte> Payload, TransportMessageMetadata Metadata)>();
+        int itemIndex = 0;
+
         foreach (var message in messages)
         {
             if (message is null)
@@ -305,15 +275,23 @@ public sealed class MessagePublisher : IMessagePublisher
                 continue;
             }
 
-            var partitionKey = options?.PartitionKey ?? ResolvePartitionKey(message);
+            var partitionKey = explicitPartitionKey ?? ResolvePartitionKey(message);
+            string? itemMessageId = null;
+            if (!string.IsNullOrWhiteSpace(explicitMessageId))
+            {
+                itemMessageId = itemIndex == 0 ? explicitMessageId : $"{explicitMessageId}-{itemIndex}";
+            }
+
             var metadata = TransportMessageMetadata.Create(
                 messageType: messageType,
-                correlationId: options?.CorrelationId,
-                causationId: options?.CausationId,
+                correlationId: correlationId,
+                causationId: causationId,
                 traceParent: traceParent,
-                tenantId: options?.TenantId,
+                tenantId: tenantId,
                 partitionKey: partitionKey,
-                headers: options?.Headers);
+                schemaVersion: schemaVersion,
+                headers: headers,
+                messageId: itemMessageId);
 
             ReadOnlyMemory<byte> payload;
             try
@@ -322,13 +300,16 @@ public sealed class MessagePublisher : IMessagePublisher
             }
             catch (Exception ex)
             {
-                activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+                var sanitized = SecretRedactor.Sanitize(ex.Message);
+                activity?.SetStatus(ActivityStatusCode.Error, sanitized);
+                MessagingDiagnostics.MessagesPublishFailed.Add(1, MessagingDiagnostics.CreateMessageTypeTags(messageType));
                 return Result.Failure(Error.Validation(
                     code: SerializationFailedErrorCode,
-                    description: $"Failed to serialize batch message of type '{typeof(TMessage).FullName}': {ex.Message}"));
+                    description: $"Failed to serialize batch message of type '{typeof(TMessage).FullName}': {sanitized}"));
             }
 
             batchList.Add((payload, metadata));
+            itemIndex++;
         }
 
         if (batchList.Count == 0)
@@ -340,44 +321,62 @@ public sealed class MessagePublisher : IMessagePublisher
         {
             activity.SetTag(MessagingSystemKey, MessagingSystemValue);
             activity.SetTag(MessagingDestinationNameKey, destination);
-            activity.SetTag(MessagingOperationKey, "send_batch");
+            activity.SetTag(MessagingOperationKey, operationName);
             activity.SetTag("messaging.batch.count", batchList.Count);
         }
 
-        Result result;
         if (_transport is IBatchMessageTransport batchTransport)
         {
-            result = await batchTransport.PublishBatchRawAsync(destination, batchList, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            result = Result.Success();
-            foreach (var (payload, metadata) in batchList)
+            var batchResult = await batchTransport.PublishBatchRawAsync(destination, batchList, cancellationToken).ConfigureAwait(false);
+            if (batchResult.IsSuccess)
             {
-                var itemResult = await _transport.PublishRawAsync(destination, payload, metadata, cancellationToken).ConfigureAwait(false);
-                if (itemResult.IsFailure)
-                {
-                    result = itemResult;
-                    break;
-                }
+                activity?.SetStatus(ActivityStatusCode.Ok);
+                MessagingDiagnostics.MessagesPublished.Add(batchList.Count, MessagingDiagnostics.CreateMessageTypeTags(messageType));
             }
+            else
+            {
+                activity?.SetStatus(ActivityStatusCode.Error, SecretRedactor.Sanitize(batchResult.Error.Description));
+                MessagingDiagnostics.MessagesPublishFailed.Add(batchList.Count, MessagingDiagnostics.CreateMessageTypeTags(messageType));
+            }
+
+            return batchResult;
         }
 
-        if (result.IsSuccess)
+        int publishedCount = 0;
+        foreach (var (payload, metadata) in batchList)
         {
-            activity?.SetStatus(ActivityStatusCode.Ok);
-            MessagingDiagnostics.MessagesPublished.Add(batchList.Count);
-        }
-        else
-        {
-            activity?.SetStatus(ActivityStatusCode.Error, result.Error.Description);
+            var itemResult = await _transport.PublishRawAsync(destination, payload, metadata, cancellationToken).ConfigureAwait(false);
+            if (itemResult.IsFailure)
+            {
+                MessagingDiagnostics.MessagesPublishFailed.Add(batchList.Count - publishedCount, MessagingDiagnostics.CreateMessageTypeTags(messageType));
+                activity?.SetTag("messaging.batch.published_count", publishedCount);
+
+                if (publishedCount == 0)
+                {
+                    activity?.SetStatus(ActivityStatusCode.Error, SecretRedactor.Sanitize(itemResult.Error.Description));
+                    return itemResult;
+                }
+
+                MessagingDiagnostics.MessagesPublished.Add(publishedCount, MessagingDiagnostics.CreateMessageTypeTags(messageType));
+                var partialDescription = $"Published {publishedCount} of {batchList.Count} batch messages before failure on MessageId '{metadata.MessageId}': {SecretRedactor.Sanitize(itemResult.Error.Description)}";
+                activity?.SetStatus(ActivityStatusCode.Error, partialDescription);
+
+                return Result.Failure(Error.Failure(
+                    code: itemResult.Error.Code,
+                    description: partialDescription));
+            }
+
+            publishedCount++;
         }
 
-        return result;
+        activity?.SetStatus(ActivityStatusCode.Ok);
+        MessagingDiagnostics.MessagesPublished.Add(publishedCount, MessagingDiagnostics.CreateMessageTypeTags(messageType));
+        return Result.Success();
     }
 
     private static string ResolveMessageType<T>() => MessageTypeCache<T>.TypeName;
 
+    [UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "Fallback reflection-based partition key extraction when generated resolver is not registered.")]
     private string? ResolvePartitionKey<TMessage>(TMessage message) where TMessage : notnull
     {
         foreach (var resolver in _partitionKeyResolvers)
@@ -388,8 +387,7 @@ public sealed class MessagePublisher : IMessagePublisher
                 return key;
             }
         }
-        
+
         return PartitionKeyExtractor<TMessage>.Extract(message);
     }
 }
-

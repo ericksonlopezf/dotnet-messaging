@@ -1,6 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace EricksonLopez.Messaging.Tests.Contracts;
 
@@ -12,6 +13,7 @@ using FsCheck.Xunit;
 using Xunit;
 
 [Trait("Category", "Unit")]
+[Collection("NonParallelStressCollection")]
 public class MessageContractTests
 {
     private sealed record TestOrderCreated(Guid OrderId, decimal Amount) : IMessage;
@@ -338,6 +340,60 @@ public class MessageContractTests
                envelope.Metadata.Headers != null &&
                envelope.Metadata.Headers.ContainsKey(headerKey.Get) &&
                envelope.Metadata.Headers[headerKey.Get] == headerVal.Get;
+    }
+
+    [Fact]
+    public void MessageMetadata_Create_NullCorrelationId_DefaultsToSameMessageIdInstance()
+    {
+        var metadata = TransportMessageMetadata.Create("orders.created.v1");
+
+        metadata.CorrelationId.Should().Be(metadata.MessageId);
+        object.ReferenceEquals(metadata.CorrelationId, metadata.MessageId).Should().BeTrue();
+    }
+
+    [Fact]
+    public void MessageMetadata_MessageIdGenerator_DefaultProducesVersion7Uuid()
+    {
+        var metadata = TransportMessageMetadata.Create("orders.created.v1");
+
+        metadata.MessageId.Length.Should().Be(32);
+        Guid.TryParseExact(metadata.MessageId, "N", out var guid).Should().BeTrue();
+        guid.Version.Should().Be(7);
+    }
+
+    [Fact]
+    public void MessageMetadata_CustomMessageIdGenerator_UsedWhenProvided()
+    {
+        var original = TransportMessageMetadata.MessageIdGenerator;
+        try
+        {
+            TransportMessageMetadata.MessageIdGenerator = () => "custom-32-char-id-00000000000000";
+            var metadata = TransportMessageMetadata.Create("custom.v1");
+            metadata.MessageId.Should().Be("custom-32-char-id-00000000000000");
+            metadata.CorrelationId.Should().Be("custom-32-char-id-00000000000000");
+        }
+        finally
+        {
+            TransportMessageMetadata.MessageIdGenerator = original;
+        }
+    }
+
+    [Fact]
+    public void MessageMetadata_UUIDv7_ProducesMonotonicOrderingAcrossTime()
+    {
+        const int count = 5;
+        var ids = new string[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            ids[i] = TransportMessageMetadata.Create("test.v1").MessageId;
+            Thread.Sleep(2);
+        }
+
+        for (int i = 1; i < count; i++)
+        {
+            string.CompareOrdinal(ids[i], ids[i - 1]).Should().BeGreaterThan(0);
+        }
     }
 }
 

@@ -28,7 +28,8 @@
       "release-type": "simple",
       "package-name": "EricksonLopez.Messaging",
       "skip-changelog": true,
-      "component": "core"
+      "component": "core",
+      "release-as": "3.0.0"
     }
   },
   "pull-request-title-pattern": "chore(release): release ${version}",

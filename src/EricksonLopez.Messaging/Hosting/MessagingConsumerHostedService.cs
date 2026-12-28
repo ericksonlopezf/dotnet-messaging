@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 namespace EricksonLopez.Messaging.Hosting;
 
 using EricksonLopez.Messaging.Contracts;
+using EricksonLopez.Messaging.Diagnostics;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,7 +24,7 @@ public sealed class MessagingConsumerHostedService : BackgroundService
     /// </summary>
     /// <param name="consumer">The message consumer lifecycle manager.</param>
     /// <param name="logger">The logger instance, if specified.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="consumer"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="consumer"/> is <see langword="null"/>.</exception>
     public MessagingConsumerHostedService(
         IMessageConsumer consumer,
         ILogger<MessagingConsumerHostedService>? logger = null)
@@ -32,19 +33,26 @@ public sealed class MessagingConsumerHostedService : BackgroundService
         _logger = logger ?? NullLogger<MessagingConsumerHostedService>.Instance;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Starts the underlying message consumer and keeps the hosted service running until shutdown is requested.
+    /// </summary>
+    /// <param name="stoppingToken">Triggered when host shutdown is initiated.</param>
+    /// <returns>A <see cref="Task"/> that represents the long-running background execution.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Starting MessagingConsumerHostedService...");
+        MessagingLog.HostedServiceStarting(_logger);
         await _consumer.StartAsync(stoppingToken).ConfigureAwait(false);
 
-        // Keep service alive until stoppingToken fires
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = stoppingToken.Register(() => tcs.TrySetResult());
         await tcs.Task.ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Triggered when the application host is performing a graceful shutdown.
+    /// </summary>
+    /// <param name="cancellationToken">Indicates that the shutdown process should no longer be graceful.</param>
+    /// <returns>A <see cref="Task"/> that represents the asynchronous stop operation.</returns>
     /// <remarks>
     /// Executes a graceful shutdown sequence: stops accepting new messages via
     /// <see cref="IMessageConsumer.StopReceivingAsync"/>, drains all in-flight messages
@@ -53,7 +61,7 @@ public sealed class MessagingConsumerHostedService : BackgroundService
     /// </remarks>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Stopping MessagingConsumerHostedService...");
+        MessagingLog.HostedServiceStopping(_logger);
         await _consumer.StopReceivingAsync().ConfigureAwait(false);
         await _consumer.DrainInFlightMessagesAsync(cancellationToken).ConfigureAwait(false);
         await base.StopAsync(cancellationToken).ConfigureAwait(false);

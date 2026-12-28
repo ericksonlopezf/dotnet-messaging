@@ -3,6 +3,7 @@ using System;
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Messaging.Transport.Kafka;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -17,7 +18,7 @@ public static class KafkaMessagingServiceCollectionExtensions
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configure">The delegate to configure Kafka transport options, if specified.</param>
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddKafkaMessagingTransport(
         this IServiceCollection services,
         Action<KafkaTransportOptions>? configure = null)
@@ -32,7 +33,15 @@ public static class KafkaMessagingServiceCollectionExtensions
             services.Configure(configure);
         }
 
-        services.AddSingleton<IMessageTransport, KafkaMessageTransport>();
+        services.RemoveAll<IMessageTransport>();
+        services.RemoveAll<IBatchMessageTransport>();
+        services.RemoveAll<IDeferableMessageTransport>();
+        services.RemoveAll<ITransportReadinessCheck>();
+        services.RemoveAll<KafkaMessageTransport>();
+
+        services.AddSingleton<KafkaMessageTransport>();
+        services.AddSingleton<IMessageTransport>(static sp => sp.GetRequiredService<KafkaMessageTransport>());
+        services.AddSingleton<ITransportReadinessCheck>(static sp => sp.GetRequiredService<KafkaMessageTransport>());
         return services;
     }
 }

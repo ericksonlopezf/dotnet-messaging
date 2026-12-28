@@ -17,10 +17,10 @@ public sealed class ValidateCustomerHandler : IMessageHandler<ValidateCustomerMe
         MessageContext context,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(message.CustomerCode))
+        if (message.CustomerId == Guid.Empty || string.IsNullOrWhiteSpace(message.Email))
         {
             return ValueTask.FromResult(Result.Failure(
-                Error.Validation("customer.invalid", "CustomerCode is required")));
+                Error.Validation("Customer.InvalidData", "CustomerId cannot be empty and Email must be provided.")));
         }
 
         return ValueTask.FromResult(Result.Success());
@@ -66,12 +66,24 @@ builder.Services.AddMessaging(options =>
 ```
 
 - **Closed**: Normal execution; counts failures within the `SamplingDuration` sliding observation window.
-- **Open**: Immediate fail-fast returning `messaging.circuit_breaker.open` error.
+- **Open**: Immediate fail-fast returning `Messaging.CircuitBreaker.Open` error.
 - **HalfOpen**: Probes downstream service with canary requests.
 
 ---
 
-## 4. Dead Letter Queue Integration (`IDeadLetterQueue`)
+## 4. Timeout, Exception Translation & Secret Redaction
+
+`HandlerTimeoutMiddleware`, `ExceptionHandlingMiddleware`, `LoggingMiddleware`, and `TracingMiddleware` compose cleanly around downstream handlers, while `SecretRedactor.Sanitize(...)` strips embedded URI passwords or SAS tokens before logging or dead-lettering:
+
+```csharp
+var timeoutMw = new HandlerTimeoutMiddleware(new HandlerTimeoutOptions { Timeout = TimeSpan.FromSeconds(2) });
+var sanitized = SecretRedactor.Sanitize("amqp://user:secret@localhost:5672");
+// Output: "amqp://user:[REDACTED]@localhost:5672"
+```
+
+---
+
+## 5. Dead Letter Queue Integration (`IDeadLetterQueue`)
 
 Unrecoverable poison messages are routed to Dead Letter Queues with complete diagnostics captured via `DeadLetterReason`:
 

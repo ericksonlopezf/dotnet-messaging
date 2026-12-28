@@ -1,0 +1,7 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
+<Project>
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
+    <!-- Test projects intentionally discard ValueTask on NSubstitute (.Returns/.Received) and concurrent test probes -->
+    <NoWarn>$(NoWarn);CA2012</NoWarn>
+  </PropertyGroup>
+</Project>

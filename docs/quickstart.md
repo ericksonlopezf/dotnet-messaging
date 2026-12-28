@@ -184,4 +184,4 @@ public sealed class CheckoutService
 
 - Explore the **[Technical Cookbook](cookbook.md)** for broker integration recipes (RabbitMQ, Azure Service Bus, AWS SQS, Kafka).
 - Read the **[Architecture Blueprint](architecture.md)** to understand internal design and boundaries.
-- Consult the **[Public API Reference](public-api-reference.md)** for detailed type documentation.
+- Consult the **[API Reference](api-reference.md)** for detailed type documentation.

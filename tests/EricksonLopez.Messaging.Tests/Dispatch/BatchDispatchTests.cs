@@ -11,8 +11,8 @@ using EricksonLopez.Messaging.Serialization;
 namespace EricksonLopez.Messaging.Tests.Dispatch;
 
 using Microsoft.Extensions.DependencyInjection;
-using Result = EricksonLopez.Result.Result;
 using Xunit;
+using Result = EricksonLopez.Result.Result;
 
 public sealed class BatchDispatchTests
 {

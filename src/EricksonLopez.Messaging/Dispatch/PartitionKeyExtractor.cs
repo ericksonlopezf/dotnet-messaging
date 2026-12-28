@@ -6,16 +6,11 @@ using System.Reflection;
 
 namespace EricksonLopez.Messaging.Dispatch;
 
-[UnconditionalSuppressMessage("Trimming", "IL2090", Justification = "Inspects message contracts for PartitionKey attribute.")]
-[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Inspects message contracts for PartitionKey attribute.")]
-[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Inspects message contracts for PartitionKey attribute.")]
-internal static class PartitionKeyExtractor<TMessage>
+internal static class PartitionKeyExtractor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TMessage>
 {
     private static readonly Func<TMessage, string?>? Getter = CreateGetter();
 
-    [UnconditionalSuppressMessage("Trimming", "IL2090", Justification = "Inspects message contracts for PartitionKey attribute.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Inspects message contracts for PartitionKey attribute.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Inspects message contracts for PartitionKey attribute.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Runtime fallback only when no compile-time IPartitionKeyResolver is registered; delegates target closed property getters on public contract properties.")]
     private static Func<TMessage, string?>? CreateGetter()
     {
         var props = typeof(TMessage).GetProperties(BindingFlags.Public | BindingFlags.Instance);

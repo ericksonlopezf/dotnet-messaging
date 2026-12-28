@@ -8,38 +8,38 @@ This document describes the automated continuous integration, continuous deliver
 
 ```mermaid
 flowchart TD
-    subgraph Trigger
-        PushPR[Push or Pull Request to main / develop]
-        ReleasePR[Merged Release Please PR]
-        ManualTag[Push Git Tag v*.*.*]
-        Scheduled[Cron Schedule / Dispatch]
+    subgraph Trigger["Trigger"]
+        PushPR["Push or Pull Request to main / develop"]
+        ReleasePR["Merged Release Please PR"]
+        ManualTag["Push Git Tag v*.*.*"]
+        Scheduled["Cron Schedule / Dispatch"]
     end
 
-    subgraph CI Quality Gate [ci.yml]
+    subgraph CIQualityGate["CI Quality Gate (ci.yml)"]
         direction TB
-        BldTest[dotnet-build-test.yml\nRestore -> Build -> Test -> SonarCloud -> Codecov]
-        AotSmoke[aot-smoke-test.yml\nPublishAot=true -> Execute Native Binary]
-        Compliance[repo-compliance.yml\nverify-compliance.ps1 Architecture & Invariants]
-        BenchGate[benchmark-regression-gate.yml\n0 B Allocation & <= 5% Latency Deviation]
+        BldTest["dotnet-build-test.yml: Restore -> Build -> Test -> SonarCloud -> Codecov"]
+        AotSmoke["aot-smoke-test.yml: PublishAot=true -> Execute Native Binary"]
+        Compliance["repo-compliance.yml: verify-compliance.ps1 Architecture & Invariants"]
+        BenchGate["benchmark-regression-gate.yml: 0 B Allocation & <= 5% Latency Deviation"]
     end
 
-    subgraph Mutation Quality Gate [mutation-testing.yml]
-        StrykerMatrix[Stryker.NET Matrix across 11 packages]
-        StrykerMatrix --> EvalGate[Evaluate Consolidated Mutation Gate\nbreak threshold >= 95%]
-        EvalGate --> Status[Post GitHub Commit Status]
+    subgraph MutationQualityGate["Mutation Quality Gate (mutation-testing.yml)"]
+        StrykerMatrix["Stryker.NET Matrix across 12 packages"]
+        StrykerMatrix --> EvalGate["Evaluate Consolidated Mutation Gate (break threshold >= 95%)"]
+        EvalGate --> Status["Post GitHub Commit Status"]
     end
 
-    subgraph Release Pipeline [publish.yml]
-        VerifyGate[Validate Stryker Quality Gate] --> Pack[dotnet pack all 11 packages]
-        Pack --> Sigstore[Sigstore Provenance Attestation]
-        Sigstore --> OIDC[NuGet.org Push via OIDC]
-        OIDC --> GHRelease[Create GitHub Release]
+    subgraph ReleasePipeline["Release Pipeline (publish.yml)"]
+        VerifyGate["Validate Stryker Quality Gate"] --> Pack["dotnet pack all 12 packages"]
+        Pack --> Sigstore["Sigstore Provenance Attestation"]
+        Sigstore --> OIDC["NuGet.org Push via OIDC"]
+        OIDC --> GHRelease["Create GitHub Release"]
     end
 
-    PushPR --> CI Quality Gate
-    ReleasePR --> Release Pipeline
-    ManualTag --> Release Pipeline
-    Scheduled --> Mutation Quality Gate
+    PushPR --> CIQualityGate
+    ReleasePR --> ReleasePipeline
+    ManualTag --> ReleasePipeline
+    Scheduled --> MutationQualityGate
 ```
 
 ---
@@ -56,8 +56,8 @@ The repository defines 10 specialized GitHub Actions workflows located in `.gith
 | `benchmark-regression-gate.yml` | Benchmark Regression Gate | `pull_request` (`main`, `develop`), `workflow_dispatch` | Enforces zero heap allocations (0 B) and $\le 5\%$ latency regression on performance-critical paths. |
 | `benchmarks.yml` | Benchmarks | `workflow_call`, `workflow_dispatch` | Captures baseline BenchmarkDotNet performance metrics. |
 | `weekly-benchmarks.yml` | Weekly Benchmarks | Schedule (`0 2 * * 0` — Sunday 02:00 UTC), `workflow_dispatch` | Deep performance profiling and regression tracking across .NET 10 runtime. |
-| `mutation-testing.yml` | Stryker Mutation Testing | Schedule (`0 4 * * 1` — Monday 04:00 UTC), `workflow_dispatch` | Matrix execution of Stryker.NET across all 11 packages with consolidated gate evaluation. |
-| `publish.yml` | Publish NuGet Packages | Push tags `v*.*.*`, `workflow_dispatch` | Packs 11 signed packages, verifies Sigstore provenance attestations, publishes to NuGet.org via OIDC, and drafts GitHub Releases. |
+| `mutation-testing.yml` | Stryker Mutation Testing | Schedule (`0 4 * * 1` — Monday 04:00 UTC), `workflow_dispatch` | Matrix execution of Stryker.NET across all 12 packages with consolidated gate evaluation. |
+| `publish.yml` | Publish NuGet Packages | Push tags `v*.*.*`, `workflow_dispatch` | Packs 12 signed packages, verifies Sigstore provenance attestations, publishes to NuGet.org via OIDC, and drafts GitHub Releases. |
 | `release-please.yml` | Release Please | `push` (`main`) | Evaluates Conventional Commits, maintains release PRs, generates CHANGELOG entries, and dispatches `publish.yml`. |
 | `repo-compliance.yml` | Repository Compliance | `push`, `pull_request` (`main`), `workflow_dispatch` | Validates file naming conventions, clean code invariants, and documentation consistency via `scripts/verify-compliance.ps1`. |
 
@@ -83,10 +83,10 @@ The repository defines 10 specialized GitHub Actions workflows located in `.gith
 
 | Secret Name | Purpose | Workflows Used |
 | :--- | :--- | :--- |
-| `SNK_KEY` | Base64-encoded Strong Name Key (`.snk`) for assembly signing. | `ci.yml`, `dotnet-build-test.yml`, `publish.yml` |
+| `SNK_KEY` | Base64-encoded Strong Name Key (`.snk`) for assembly signing. | `ci.yml`, `dotnet-build-test.yml`, `aot-smoke-test.yml`, `benchmark-regression-gate.yml`, `benchmarks.yml`, `weekly-benchmarks.yml`, `publish.yml` |
 | `CODECOV_TOKEN` | Authentication token for uploading coverage reports to Codecov. | `ci.yml`, `dotnet-build-test.yml`, `publish.yml` |
 | `SONAR_TOKEN` | Authentication token for SonarCloud static code analysis. | `ci.yml`, `dotnet-build-test.yml` |
-| `GITHUB_TOKEN` | Automatic GitHub token with scoped permissions for Releases, commit statuses, and PR checks. | `release-please.yml`, `publish.yml`, `mutation-testing.yml`, `repo-compliance.yml`, `benchmark-regression-gate.yml` |
+| `GITHUB_TOKEN` | Automatic GitHub token with scoped permissions for Releases, commit statuses, and PR checks. | `dotnet-build-test.yml`, `mutation-testing.yml`, `release-please.yml` |
 
 ---
 
@@ -116,5 +116,5 @@ The technical debt register is formally tracked in [`docs/technical-debt.md`](te
 | **TD-003 — No `NuGet.config`** | P3 | Supply Chain Security | ✅ **Remediated** |
 | **TD-004 — OpenTelemetry CPM Version Divergence** | P2 | Dependency Management | ✅ **Remediated** |
 | **TD-005 — Static Badges in README** | P2 | Documentation Accuracy | ✅ **Remediated** |
-| **TD-006 — Conventional Git Commit History** | P1 | Release Automation | ⚠️ **Tracked for Release** |
+| **TD-006 — Conventional Git Commit History** | P1 | Release Automation | ✅ **Remediated** |
 | **TD-007 — Kafka Transport AOT Compatibility Flag** | P2 | Native AOT Compatibility | ✅ **Remediated** |

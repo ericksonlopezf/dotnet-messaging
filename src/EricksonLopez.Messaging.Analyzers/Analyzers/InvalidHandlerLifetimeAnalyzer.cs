@@ -13,17 +13,33 @@ namespace EricksonLopez.Messaging.Analyzers.Analyzers;
 /// <summary>
 /// Provides a Roslyn analyzer that enforces scoped service lifetime registrations for message handlers.
 /// </summary>
+/// <remarks>
+/// Inspects <c>IServiceCollection</c> registration calls and <c>ServiceDescriptor</c> factory invocations for types
+/// implementing <c>IMessageHandler&lt;TMessage&gt;</c>, reporting diagnostic <c>ELMSG004</c> when registered as Singleton or Transient.
+/// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class InvalidHandlerLifetimeAnalyzer : DiagnosticAnalyzer
 {
     private const string HandlerInterfaceName = "EricksonLopez.Messaging.Contracts.IMessageHandler";
 
-    private static readonly string[] ForbiddenMethodNames =
+    private static readonly string[] ForbiddenExtensionMethodNames =
     [
         "AddSingleton",
         "AddTransient",
         "TryAddSingleton",
-        "TryAddTransient"
+        "TryAddTransient",
+        "AddKeyedSingleton",
+        "AddKeyedTransient",
+        "TryAddKeyedSingleton",
+        "TryAddKeyedTransient"
+    ];
+
+    private static readonly string[] ForbiddenDescriptorFactoryNames =
+    [
+        "Singleton",
+        "Transient",
+        "KeyedSingleton",
+        "KeyedTransient"
     ];
 
     /// <inheritdoc />
@@ -44,11 +60,13 @@ public sealed class InvalidHandlerLifetimeAnalyzer : DiagnosticAnalyzer
 
         string methodName;
         GenericNameSyntax? genericName = null;
+        ExpressionSyntax? receiverExpression = null;
 
         if (invocation.Expression is MemberAccessExpressionSyntax memberAccess)
         {
             methodName = memberAccess.Name.Identifier.Text;
             genericName = memberAccess.Name as GenericNameSyntax;
+            receiverExpression = memberAccess.Expression;
         }
         else if (invocation.Expression is GenericNameSyntax directGeneric)
         {
@@ -64,7 +82,16 @@ public sealed class InvalidHandlerLifetimeAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!ForbiddenMethodNames.Contains(methodName, StringComparer.Ordinal))
+        bool isExtensionMatch = ForbiddenExtensionMethodNames.Contains(methodName, StringComparer.Ordinal);
+        bool isDescriptorMatch = ForbiddenDescriptorFactoryNames.Contains(methodName, StringComparer.Ordinal) &&
+                                 IsServiceDescriptorReceiver(context, receiverExpression);
+
+        if (!isExtensionMatch && !isDescriptorMatch)
+        {
+            return;
+        }
+
+        if (isExtensionMatch && receiverExpression is not null && !IsAllowedServiceCollectionReceiver(context, receiverExpression))
         {
             return;
         }
@@ -75,6 +102,30 @@ public sealed class InvalidHandlerLifetimeAnalyzer : DiagnosticAnalyzer
         }
 
         CheckTypeOfArguments(context, invocation);
+    }
+
+    private static bool IsServiceDescriptorReceiver(SyntaxNodeAnalysisContext context, ExpressionSyntax? receiver)
+    {
+        if (receiver is null)
+        {
+            return false;
+        }
+
+        var typeSymbol = context.SemanticModel.GetSymbolInfo(receiver, context.CancellationToken).Symbol as INamedTypeSymbol;
+        return typeSymbol is not null &&
+               typeSymbol.ToDisplayString().Equals("Microsoft.Extensions.DependencyInjection.ServiceDescriptor", StringComparison.Ordinal);
+    }
+
+    private static bool IsAllowedServiceCollectionReceiver(SyntaxNodeAnalysisContext context, ExpressionSyntax receiver)
+    {
+        var receiverType = context.SemanticModel.GetTypeInfo(receiver, context.CancellationToken).Type;
+        if (receiverType is null)
+        {
+            return false;
+        }
+
+        return receiverType.Name == "IServiceCollection" ||
+               receiverType.AllInterfaces.Any(i => i.Name == "IServiceCollection");
     }
 
     private static bool CheckGenericArguments(SyntaxNodeAnalysisContext context, GenericNameSyntax genericName)

@@ -133,9 +133,6 @@ $RECYCLE.BIN/
 .trash/
 
 # ====================================================================
-# Project-Specific Scratch & Audit Outputs
+# Project-Specific Scratch Outputs
 # ====================================================================
-AUDIT.md
-audit-reports/
 scratch/
-scratch_app/

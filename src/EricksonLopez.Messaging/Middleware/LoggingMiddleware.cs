@@ -7,6 +7,7 @@ namespace EricksonLopez.Messaging.Middleware;
 
 using System.Diagnostics;
 using EricksonLopez.Messaging.Contracts;
+using EricksonLopez.Messaging.Diagnostics;
 using EricksonLopez.Result;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,7 +18,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 /// <remarks>
 /// <para>
 /// When an exception propagates from the next middleware or handler, <see cref="LoggingMiddleware"/> logs the error
-/// at <c>Error</c> level and then <strong>re-throws the exception</strong>. It does not convert exceptions into
+/// at <c>Error</c> level and then re-throws the exception. It does not convert exceptions into
 /// <see cref="EricksonLopez.Result.Result"/> failures.
 /// </para>
 /// <para>
@@ -48,12 +49,11 @@ public sealed class LoggingMiddleware : IMessageMiddleware
     {
         var metadata = context.Metadata;
 
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation(
-                "Processing message {MessageType} [Id: {MessageId}, CorrelationId: {CorrelationId}]",
-                metadata.MessageType, metadata.MessageId, metadata.CorrelationId);
-        }
+        MessagingLog.ProcessingMessage(
+            _logger,
+            metadata.MessageType,
+            metadata.MessageId,
+            metadata.CorrelationId);
 
         var startTimestamp = Stopwatch.GetTimestamp();
         try
@@ -64,26 +64,41 @@ public sealed class LoggingMiddleware : IMessageMiddleware
             {
                 if (_logger.IsEnabled(LogLevel.Information))
                 {
-                    _logger.LogInformation(
-                        "Successfully processed message {MessageType} [Id: {MessageId}] in {ElapsedMilliseconds:F2}ms",
-                        metadata.MessageType, metadata.MessageId, Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+                    var elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                    MessagingLog.ProcessedMessageSuccess(
+                        _logger,
+                        metadata.MessageType,
+                        metadata.MessageId,
+                        elapsedMs);
                 }
             }
             else
             {
-                _logger.LogWarning(
-                    "Business failure processing message {MessageType} [Id: {MessageId}]: {ErrorCode} - {ErrorDescription}",
-                    metadata.MessageType, metadata.MessageId, result.Error.Code, result.Error.Description);
+                if (_logger.IsEnabled(LogLevel.Warning))
+                {
+                    MessagingLog.ProcessedMessageFailure(
+                        _logger,
+                        metadata.MessageType,
+                        metadata.MessageId,
+                        result.Error.Code,
+                        result.Error.Description);
+                }
             }
 
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(
-                ex,
-                "Unhandled exception processing message {MessageType} [Id: {MessageId}] after {ElapsedMilliseconds:F2}ms",
-                metadata.MessageType, metadata.MessageId, Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+            if (_logger.IsEnabled(LogLevel.Error))
+            {
+                var elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                MessagingLog.ProcessedMessageException(
+                    _logger,
+                    ex,
+                    metadata.MessageType,
+                    metadata.MessageId,
+                    elapsedMs);
+            }
             throw;
         }
     }

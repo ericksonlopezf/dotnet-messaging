@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 namespace EricksonLopez.Messaging.Middleware;
 
 using EricksonLopez.Messaging.Contracts;
+using EricksonLopez.Messaging.Diagnostics;
 using EricksonLopez.Result;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,7 +36,7 @@ public sealed class MessageUpcastingMiddleware : IMessageMiddleware
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="next"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="next"/> is <see langword="null"/>.</exception>
     public async ValueTask<Result> InvokeAsync(
         MessageContext context,
         MessageExecutionDelegate next,
@@ -83,18 +84,24 @@ public sealed class MessageUpcastingMiddleware : IMessageMiddleware
                         break;
                     }
 
-                    _logger.LogDebug(
-                        "Upcasted message '{MessageId}' from '{SourceType}' to '{TargetType}'",
-                        context.Metadata.MessageId,
-                        msgType.Name,
-                        upgradedType.Name);
+                    if (_logger.IsEnabled(LogLevel.Debug))
+                    {
+                        MessagingLog.MessageUpcasted(
+                            _logger,
+                            context.Metadata.MessageId,
+                            msgType.Name,
+                            upgradedType.Name);
+                    }
 
                     context.Message = upgradedMessage;
                     upcastCount++;
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Failed to upcast message '{MessageId}' of type '{SourceType}'", context.Metadata.MessageId, msgType.Name);
+                    if (_logger.IsEnabled(LogLevel.Error))
+                    {
+                        MessagingLog.MessageUpcastFailed(_logger, ex, context.Metadata.MessageId, msgType.Name);
+                    }
                     return Result.Failure(Error.Validation(
                         code: "Messaging.UpcastFailed",
                         description: $"Failed to upcast message of type '{msgType.FullName}': {ex.Message}"));

@@ -23,7 +23,7 @@ public interface IMessageDispatcher
     /// <param name="serviceProvider">The service provider for dependency resolution within the execution scope.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation. The result contains a <see cref="Result"/>
     /// indicating the dispatch and handler execution outcome.
     /// </returns>
     /// <exception cref="ArgumentException"><paramref name="messageType"/> is <see langword="null"/>, empty, or consists only of white-space characters.</exception>
@@ -43,10 +43,10 @@ public interface IMessageDispatcher
     /// <param name="serviceProvider">The service provider for dependency resolution within the execution scope.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation. The result contains a <see cref="Result"/>
     /// indicating whether all items in the batch dispatched successfully or if any item failed.
     /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="serviceProvider"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> or <paramref name="serviceProvider"/> is <see langword="null"/>.</exception>
     ValueTask<Result> DispatchBatchAsync(
         IEnumerable<MessageDispatchItem> items,
         IServiceProvider serviceProvider,

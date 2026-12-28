@@ -27,28 +27,28 @@ The main CI orchestrator (`ci.yml`) runs on every push and pull request to `main
 
 ```mermaid
 flowchart TD
-    A([push / PR to main or develop]) --> B[ci.yml]
+    A(["push / PR to main or develop"]) --> B["ci.yml"]
 
-    B --> C[dotnet-build-test.yml]
-    B --> D[aot-smoke-test.yml]
+    B --> C["dotnet-build-test.yml"]
+    B --> D["aot-smoke-test.yml"]
 
-    subgraph dotnet-build-test.yml
-        C --> C1[Restore SNK key]
-        C1 --> C2[dotnet restore]
-        C2 --> C3[SonarScanner begin]
-        C3 --> C4[dotnet build Release]
-        C4 --> C5[dotnet test + Coverlet]
-        C5 --> C6[SonarScanner end]
-        C6 --> C7[Upload coverage to Codecov]
-        C7 --> C8[Upload test-results artifact]
+    subgraph dotnetBuildTest["dotnet-build-test.yml"]
+        C --> C1["Restore SNK key"]
+        C1 --> C2["dotnet restore"]
+        C2 --> C3["SonarScanner begin"]
+        C3 --> C4["dotnet build Release"]
+        C4 --> C5["dotnet test + Coverlet"]
+        C5 --> C6["SonarScanner end"]
+        C6 --> C7["Upload coverage to Codecov"]
+        C7 --> C8["Upload test-results artifact"]
     end
 
-    subgraph aot-smoke-test.yml
-        D --> D1[Install clang + lld + zlib]
-        D1 --> D2[dotnet restore]
-        D2 --> D3[dotnet build Release]
-        D3 --> D4[dotnet publish --PublishAot=true]
-        D4 --> D5[Run NativeAOT binary]
+    subgraph aotSmokeTest["aot-smoke-test.yml"]
+        D --> D1["Install clang + lld + zlib"]
+        D1 --> D2["dotnet restore"]
+        D2 --> D3["dotnet build Release"]
+        D3 --> D4["dotnet publish --PublishAot=true"]
+        D4 --> D5["Run NativeAOT binary"]
     end
 ```
 
@@ -66,22 +66,22 @@ Releases are managed by **Release Please** (`release-please.yml`), which creates
 
 ```mermaid
 flowchart LR
-    A([Conventional Commit merged to main]) --> B[release-please.yml]
-    B --> C{Release PR exists?}
-    C -- No --> D[Create/Update Release PR]
-    C -- Yes, merged --> E[Create GitHub Release + tag vX.Y.Z]
-    E --> F[Dispatch publish.yml]
+    A(["Conventional Commit merged to main"]) --> B["release-please.yml"]
+    B --> C{"Release PR exists?"}
+    C -- "No" --> D["Create/Update Release PR"]
+    C -- "Yes, merged" --> E["Create GitHub Release + tag vX.Y.Z"]
+    E --> F["Dispatch publish.yml"]
 
-    subgraph publish.yml
-        F --> G[Restore SNK key]
-        G --> H[dotnet restore + build Release]
-        H --> I[dotnet test — publish gate]
-        I --> J[Upload coverage — publish-gate flag]
-        J --> K[dotnet pack — all packages]
-        K --> L[Sigstore Provenance Attestation]
-        L --> M[NuGet OIDC login]
-        M --> N[dotnet nuget push --skip-duplicate]
-        N --> O[Create GitHub Release body with package table]
+    subgraph publishYml["publish.yml"]
+        F --> G["Restore SNK key"]
+        G --> H["dotnet restore + build Release"]
+        H --> I["dotnet test — publish gate"]
+        I --> J["Upload coverage — publish-gate flag"]
+        J --> K["dotnet pack — all packages"]
+        K --> L["Sigstore Provenance Attestation"]
+        L --> M["NuGet OIDC login"]
+        M --> N["dotnet nuget push --skip-duplicate"]
+        N --> O["Create GitHub Release body with package table"]
     end
 ```
 

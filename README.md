@@ -1,6 +1,6 @@
 # EricksonLopez.Messaging
 
-High-performance, zero-allocation, Native AOT-first distributed messaging and pub/sub ecosystem for modern .NET.
+High-performance, low-allocation (zero-allocation pipeline composition), Native AOT-first distributed messaging and pub/sub ecosystem for modern .NET 10.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/ericksonlopezf/dotnet-messaging/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/ericksonlopezf/dotnet-messaging/actions)
 [![Coverage](https://img.shields.io/codecov/c/github/ericksonlopezf/dotnet-messaging?style=for-the-badge&logo=codecov&logoColor=white)](https://codecov.io/gh/ericksonlopezf/dotnet-messaging)
@@ -14,7 +14,7 @@ High-performance, zero-allocation, Native AOT-first distributed messaging and pu
 
 ---
 
-**`EricksonLopez.Messaging`** is an enterprise-grade, high-throughput, Native AOT-first distributed messaging and publish/subscribe framework engineered for modern .NET 10 microservices and event-driven architectures. Featuring functional error railway flow control via `EricksonLopez.Result`, compile-time zero-reflection dispatch via Roslyn Source Generators, compile-time architectural rule enforcement via Roslyn Analyzers, and native OpenTelemetry semantic tracing, it provides a unified, low-allocation abstraction across enterprise message brokers including RabbitMQ, Azure Service Bus, AWS SQS, Apache Kafka, and In-Memory channels without vendor lock-in.
+**`EricksonLopez.Messaging`** is a Native AOT-first distributed messaging and publish/subscribe framework for `.NET 10` services. Featuring functional error railway flow control via `EricksonLopez.Result`, compile-time zero-reflection dispatch via Roslyn Source Generators, compile-time architectural rule enforcement via Roslyn Analyzers, and native OpenTelemetry semantic tracing, it provides a unified, low-allocation abstraction across enterprise message brokers including RabbitMQ, Azure Service Bus, AWS SQS, Apache Kafka, and In-Memory channels without vendor lock-in.
 
 ---
 
@@ -24,7 +24,7 @@ High-performance, zero-allocation, Native AOT-first distributed messaging and pu
 - [Key Features](#-key-features)
 - [Ecosystem](#-ecosystem)
 - [Documentation](#-documentation)
-  - [Interactive Showcase (Levels 00 to 11)](#-step-by-step-interactive-showcase-levels-00-to-11)
+  - [Step-by-Step Interactive Showcase (Levels 00 to 11)](#-step-by-step-interactive-showcase-levels-00-to-11)
   - [Technical Reference & Architecture Guides](#-technical-reference--architecture-guides)
 - [Installation](#-installation)
 - [Quick Start](#-quick-start)
@@ -46,7 +46,7 @@ High-performance, zero-allocation, Native AOT-first distributed messaging and pu
 - [Architecture & Design Principles](#-architecture--design-principles)
 - [Best Practices & Anti-Patterns](#-best-practices--anti-patterns)
 - [Troubleshooting & Common Pitfalls](#-troubleshooting--common-pitfalls)
-- [Part of the Ecosystem](#-part-of-the-ecosystem)
+- [Part of the EricksonLopez Ecosystem](#-part-of-the-ericksonlopez-ecosystem)
 - [Contributing](#-contributing)
 - [License](#-license)
 
@@ -74,7 +74,7 @@ High-performance, zero-allocation, Native AOT-first distributed messaging and pu
 
 ## ⚡ Key Features
 
-- ⚡ **Zero-Reflection & Native AOT First**: 100% Native AOT trimming compliant (`<IsAotCompatible>true</IsAotCompatible>`) with zero runtime reflection lookups or dynamic code generation.
+- ⚡ **Zero-Reflection & Native AOT First**: Native AOT & trimming compliant (`<IsAotCompatible>true</IsAotCompatible>`) across 9 of 10 runtime packages (with explicit `IsAotCompatible=false` on `Kafka` due to `librdkafka` native interop, plus `netstandard2.0` Roslyn tooling).
 - 🛡️ **Functional Railway Control Flow**: Handlers return value-typed `ValueTask<Result>`, eliminating CPU-intensive exception stack traces on hot execution paths.
 - 🔄 **Two-Way Resiliency Middleware Pipeline**: Composable pipeline featuring Circuit Breaker (`Closed`, `Open`, `HalfOpen`), Handler Timeouts, Exponential Backoff with Jitter, Exception Translation, and Schema Upcasting.
 - 🔌 **Pluggable Multi-Broker Architecture**: Unified abstraction supporting In-Memory (`System.Threading.Channels`), RabbitMQ (AMQP 0-9-1), Azure Service Bus, AWS SQS, and Apache Kafka.
@@ -100,6 +100,7 @@ High-performance, zero-allocation, Native AOT-first distributed messaging and pu
 | [`EricksonLopez.Messaging.AwsSqs`](https://www.nuget.org/packages/EricksonLopez.Messaging.AwsSqs) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Messaging.AwsSqs?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Messaging.AwsSqs) | AWS SQS transport supporting standard and FIFO queues, long polling, and delayed redelivery. |
 | [`EricksonLopez.Messaging.Kafka`](https://www.nuget.org/packages/EricksonLopez.Messaging.Kafka) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Messaging.Kafka?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Messaging.Kafka) | High-throughput Apache Kafka transport supporting partition key routing, custom headers, and consumer groups. |
 | [`EricksonLopez.Messaging.Events`](https://www.nuget.org/packages/EricksonLopez.Messaging.Events) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Messaging.Events?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Messaging.Events) | Transport bridge implementing `IEventPublisher` to relay domain and integration events across distributed brokers. |
+| [`EricksonLopez.Messaging.Idempotency`](https://www.nuget.org/packages/EricksonLopez.Messaging.Idempotency) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Messaging.Idempotency?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Messaging.Idempotency) | Distributed message deduplication and lease lifecycle bridge backed by `EricksonLopez.Idempotency.Abstractions`. |
 | [`EricksonLopez.Messaging.OpenTelemetry`](https://www.nuget.org/packages/EricksonLopez.Messaging.OpenTelemetry) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Messaging.OpenTelemetry?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Messaging.OpenTelemetry) | OpenTelemetry Semantic Conventions v1.26+ tracer and meter instrumentation. |
 | [`EricksonLopez.Messaging.Testing`](https://www.nuget.org/packages/EricksonLopez.Messaging.Testing) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.Messaging.Testing?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.Messaging.Testing) | Testing harness with `InMemoryTestHarness`, `PublishedMessageList`, and `ConsumedMessageList`. |
 
@@ -107,43 +108,45 @@ High-performance, zero-allocation, Native AOT-first distributed messaging and pu
 
 ## 📚 Documentation
 
-> 🌐 **Official Documentation Hub:** [https://github.com/ericksonlopezf/dotnet-messaging/tree/main/docs](https://github.com/ericksonlopezf/dotnet-messaging/tree/main/docs)
+> 🌐 **Official Portal & Documentation Hubs:** [EricksonLopez.Messaging Library Landing](https://ericksonlopez.dev/libraries/messaging/) · [Conceptual Docs](https://ericksonlopez.dev/docs/messaging/) · [API Reference](https://ericksonlopez.dev/api-reference/messaging/) · [GitHub Docs](https://github.com/ericksonlopezf/dotnet-messaging/tree/main/docs)
 
 ### 🎓 Step-by-Step Interactive Showcase (Levels 00 to 11)
 
-The executable reference implementation is located in [`samples/EricksonLopez.Messaging.Sample`](https://github.com/ericksonlopezf/dotnet-messaging/tree/main/samples/EricksonLopez.Messaging.Sample). See the [Progressive Showcase Guide](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/showcase-guide.md) for full walkthroughs:
+The executable reference implementation is located in [`samples/EricksonLopez.Messaging.Showcase`](https://github.com/ericksonlopezf/dotnet-messaging/tree/main/samples/EricksonLopez.Messaging.Showcase). See the [Progressive Showcase Guide](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/showcase-guide.md) for full walkthroughs:
 
 | Level | Topic | Description |
 |---|---|---|
-| [**Level 00**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-00-introduction.md) | **Conceptual Architecture** | Mental models, Native AOT philosophy, and functional `Result` control flow. |
+| [**Level 00**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-00-introduction.md) | **Conceptual & Invariant Foundation** | Problem statement, Native AOT philosophy, and functional `Result` control flow. |
 | [**Level 01**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-01-event-bus-and-transports.md) | **Quick Start** | Minimal setup with `AddMessaging()`, typed handlers, and in-memory bus. |
 | [**Level 02**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-02-middleware-and-telemetry.md) | **Full Configuration** | Resiliency builder, deduplication, consumer concurrency tuning, and health checks. |
 | [**Level 03**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-03-zero-allocation-aot.md) | **Core Use Cases** | 1:N pub/sub, 1:1 point-to-point commands, batch publishing, and message envelopes. |
-| [**Level 04**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-04-advanced-integration.md) | **Advanced Integration** | Domain events bridge (`MessagingEventPublisher`) and runtime transport substitution. |
+| [**Level 04**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-04-advanced-integration.md) | **Advanced Integration** | Roslyn compile-time generators, CloudEvents v1.0 events bridge, and `IKnownMessageTypeRegistry`. |
 | [**Level 05**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-05-background-processing-and-lifecycle.md) | **Background Processing** | `MessagingConsumerHostedService`, in-flight message draining, and graceful shutdown. |
-| [**Level 06**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-06-error-handling-and-resilience.md) | **Error Handling & Resiliency** | Exponential backoff with full jitter, circuit breakers, and Dead Letter Queue (`IDeadLetterQueue`). |
-| [**Level 07**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-07-scalability-and-performance.md) | **Scalability & Performance** | Concurrency tuning, prefetch limits, and zero-allocation `IBufferWriter<byte>`. |
+| [**Level 06**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-06-error-handling-and-resilience.md) | **Error Handling & Resiliency** | Exponential backoff with full jitter, circuit breakers, timeouts, and Dead Letter Queue (`IDeadLetterQueue`). |
+| [**Level 07**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-07-scalability-and-performance.md) | **Scalability & Performance** | Concurrency tuning, readiness checks, batching, and zero-allocation `IBufferWriter<byte>`. |
 | [**Level 08**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-08-customization.md) | **Customization** | Custom middlewares (`AuditMiddleware`), custom transports, and custom serializers. |
 | [**Level 09**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-09-broker-extensions.md) | **Broker Extensions** | Dedicated transport configurations for RabbitMQ, Apache Kafka, Azure Service Bus, and AWS SQS. |
 | [**Level 10**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-10-enterprise-patterns.md) | **Enterprise Patterns** | OpenTelemetry tracing and metrics, schema evolution with upcasting, partition routing, and test harnesses. |
-| [**Level 11**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-11-internals.md) | **Dispatch & Transport Internals** | Message deferral, deduplication stores, `MiddlewarePipeline.BuildChain`, and `HandlerBinding`. |
+| [**Level 11**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/level-11-internals.md) | **Comprehensive Public API Gate** | Deferral, distributed idempotency claim fencing, header sanitization, secret redaction, and `HandlerBinding`. |
 
 ### 📖 Technical Reference & Architecture Guides
 
 - [**Quick Start Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/quickstart.md) — 5-minute fast track to defining contracts, implementing handlers, and publishing.
 - [**Getting Started Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/getting-started.md) — Step-by-step tutorial on project setup, worker configuration, and broker integration.
 - [**Architecture Blueprint**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/architecture.md) — Comprehensive architectural specifications, dispatch mechanics, and memory layout.
+- [**Functional Map (Archetype III)**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/functional-map.md) — 5 formal invariant axes and stage-by-stage transition contracts.
+- [**Public API Inventory**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/showcase/api-inventory.md) — Authoritative AST inventory across all 12 `src/` packages.
+- [**API Reference (Microsoft Learn Style)**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/api-reference.md) — Complete 12-section contractual specification of public types, interfaces, delegates, contracts, and compiled examples.
 - [**Architectural Decision Records (ADRs)**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/adr/adr-000-adr-index.md) — Navigable index of all 25 ADRs and permanent directorial rejection invariants.
-- [**Technical Cookbook & Recipes**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/cookbook.md) — 12 production-ready integration recipes for cloud brokers, resiliency, and security.
-- [**Public API Reference**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/public-api-reference.md) — Complete specification of public types, interfaces, delegates, and contracts.
+- [**Technical Cookbook & Recipes**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/cookbook.md) — 14 production-ready integration recipes for cloud brokers, resiliency, CloudEvents, and idempotency.
 - [**Best Practices Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/best-practices.md) — Production design patterns, immutability rules, and middleware ordering.
+- [**Performance Overview**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/performance.md) — Native AOT dispatch, `ValueTask<Result>`, batching, and ThreadPool starvation prevention.
 - [**Performance & Optimization Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/performance-guide.md) — Memory optimization, zero-copy buffers, and thread pool starvation prevention.
-- [**Troubleshooting & FAQ**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/troubleshooting-faq.md) — Diagnostic codes, circuit breaker state troubleshooting, and FAQ.
+- [**Troubleshooting & FAQ**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/troubleshooting.md) — Diagnostic codes, circuit breaker state troubleshooting, and FAQ.
 - [**Ecosystem Integration Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/ecosystem-integration.md) — Boundaries between `Messaging`, `Events`, `Mediator`, and `Outbox`.
 - [**Build, CI/CD & Quality Engineering**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/ci-cd-and-quality.md) — Workflows, Coverlet coverage, SonarCloud, and Stryker.NET quality gates.
 - [**NuGet Package Ecosystem**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/package-ecosystem.md) — CPM dependencies, package graph, and transport comparison matrix.
-- [**Migration Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/migration-guide.md) — Version 2.0.0 migration paths, renamed APIs, and driver configuration guidance.
-- [**Framework Testing Roadmap**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/testing-roadmap.md) — Quality gates, 100% code coverage standards, and Stryker mutation testing matrix.
+- [**Migration Guide (v3.0.0)**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/migration-v3.md) — Version 3.0.0 migration paths, upstream baseline upgrades, CloudEvents v1.0 integration, and driver configuration guidance.
 - [**Abstractions Boundary Contract**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/boundary.md) — Authoritative boundary defining dependencies and forbidden references.
 - [**Technical Debt Register**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/technical-debt.md) — Prioritized register of infrastructure and architectural tracking items.
 
@@ -190,6 +193,9 @@ dotnet add package EricksonLopez.Messaging.OpenTelemetry
 
 # Domain Events to Distributed Messaging Bridge
 dotnet add package EricksonLopez.Messaging.Events
+
+# Distributed Message Deduplication & Idempotency Lease Bridge
+dotnet add package EricksonLopez.Messaging.Idempotency
 
 # In-Memory Testing Harness & Assertions
 dotnet add package EricksonLopez.Messaging.Testing
@@ -411,7 +417,10 @@ Protect mission-critical services against cascading network failures using full-
 ```csharp
 using System;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using EricksonLopez.Messaging;
+
+var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddMessaging(options =>
 {
@@ -484,10 +493,12 @@ Evolve message contracts from V1 to V2 without breaking existing consumers or re
 ```csharp
 using System;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using EricksonLopez.Messaging;
 using EricksonLopez.Messaging.Attributes;
 using EricksonLopez.Messaging.Contracts;
-using EricksonLopez.Messaging.Upcasting;
+
+var builder = Host.CreateApplicationBuilder(args);
 
 // 1. Configure upcasting in DI
 builder.Services.AddMessaging(options => options.AddUpcasting());
@@ -515,9 +526,12 @@ Translate domain events raised inside aggregate roots to distributed message bro
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using EricksonLopez.Events.Contracts;
 using EricksonLopez.Messaging;
 using EricksonLopez.Messaging.Events;
+
+var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddMessaging();
 builder.Services.AddMessagingEventPublisher(options =>
@@ -635,7 +649,6 @@ Instrument the distributed messaging pipeline with OpenTelemetry Semantic Conven
 ```csharp
 using OpenTelemetry.Trace;
 using OpenTelemetry.Metrics;
-using EricksonLopez.Messaging.OpenTelemetry;
 
 builder.Services.AddOpenTelemetry()
     .WithTracing(tracing =>
@@ -645,7 +658,7 @@ builder.Services.AddOpenTelemetry()
     })
     .WithMetrics(metrics =>
     {
-        metrics.AddMeter("EricksonLopez.Messaging");
+        metrics.AddMessagingInstrumentation();
         metrics.AddOtlpExporter();
     });
 ```
@@ -732,8 +745,8 @@ All test suites follow the strict convention:
 
 ### Quality Gates & Mutation Testing
 
-- **100% Target Automated Code Coverage**: Verified across 10 test projects.
-- **Stryker.NET Mutation Score $\ge 95\%$**: Matrix evaluation across all 11 packages.
+- **100% Target Automated Code Coverage**: Verified across 11 test projects.
+- **Stryker.NET Mutation Score $\ge 95\%$**: Matrix evaluation across all 12 packages.
 - **Compiler Warnings as Errors**: `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` enforced across all builds.
 - **Native AOT Smoke Testing**: Dedicated `tests/EricksonLopez.Messaging.AotSmokeTest` verified under full `<PublishAot>true</PublishAot>`.
 
@@ -741,18 +754,21 @@ All test suites follow the strict convention:
 
 ## ⚡ Performance Benchmarks
 
-> **Environment:** .NET 10.0.10, X64 RyuJIT AVX-512, BenchmarkDotNet v0.14.0
+> **Environment:** .NET 10.0.14, X64 RyuJIT x86-64-v3, 12th Gen Intel Core i7-12700K, BenchmarkDotNet v0.15.8
 
 ### Primary Operations Benchmark
 
 | Benchmark Operation | Mean Latency | Allocated Memory | Note |
 | :--- | ---: | ---: | :--- |
-| `DefaultMessageDispatcher.DispatchAsync` | 24.5 ns | **0 B** | $O(1)$ concurrent dispatch with `ValueTask<Result>` |
-| `MiddlewarePipeline.InvokeAsync` (Full Chain) | 7.12 ns | **0 B** | Struct-based zero heap middleware invocation |
-| `NativeAotJsonSerializer.Serialize<T>` | 42.1 ns | Low | `JsonSerializerContext` compile-time metadata |
-| `NativeAotJsonSerializer.Deserialize<T>` | 58.3 ns | **64 B** | Direct buffer read via `ReadOnlyMemory<byte>` |
+| `MessageTypeCache<T>.TypeName` (`ZeroAlloc_*`) | 0.75 ns | **0 B** | Cached static generic metadata resolution |
+| `MiddlewarePipeline.BuildChain` (3-Stage Invoke) | 7.37 ns | **0 B** | Pre-compiled inline delegate chain with `ValueTask<Result>` |
+| `NativeAotJsonSerializer.Serialize<T>` | 112.17 ns | **96 B** | `JsonSerializerContext` compile-time UTF-8 serialization |
+| `NativeAotJsonSerializer.Deserialize<T>` | 426.31 ns | **168 B** | Direct `ReadOnlyMemory<byte>` source-generated deserialization |
+| `MessagePublisher.PublishAsync<T>` (In-Memory) | 456.63 ns | **336 B** | UUIDv7 metadata + UTF-8 JSON + channel handoff |
+| `DefaultMessageDispatcher.DispatchAsync` (Unpooled) | 635.67 ns | **560 B** | End-to-end JSON deserialize + `MessageContext` + scoped handler |
+| `DefaultMessageDispatcher.DispatchAsync` (Pooled + Default Pipeline) | 791.10 ns | **504 B** | `ObjectPool<MessageContext>` (-56 B) + `Tracing`/`Logging`/`ExceptionHandling` (+0 B) |
 
-*(Micro-benchmarks reflect isolated synthetic pipeline invocations with `ValueTask<Result>`; canonical integration baseline is tracked at 150 ns / 32 B in `benchmarks/results/baseline.json`).*
+*(All empirical figures are continuously enforced against `benchmarks/results/baseline.json` via `scripts/verify-benchmark-gate.ps1`).*
 
 ---
 
@@ -771,6 +787,7 @@ All test suites follow the strict convention:
 | `EricksonLopez.Messaging.AwsSqs` | :white_check_mark: | :x: | :white_check_mark: | :white_check_mark: | Native AOT Verified |
 | `EricksonLopez.Messaging.Kafka` | :white_check_mark: | :x: | :x: | :white_check_mark: | Caveat (librdkafka C++ native interop; `IsAotCompatible=false`) |
 | `EricksonLopez.Messaging.Events` | :white_check_mark: | :x: | :white_check_mark: | :white_check_mark: | Native AOT Verified |
+| `EricksonLopez.Messaging.Idempotency` | :white_check_mark: | :x: | :white_check_mark: | :white_check_mark: | Native AOT Verified |
 | `EricksonLopez.Messaging.OpenTelemetry` | :white_check_mark: | :x: | :white_check_mark: | :white_check_mark: | Native AOT Verified |
 | `EricksonLopez.Messaging.Testing` | :white_check_mark: | :x: | :white_check_mark: | :white_check_mark: | Native AOT Verified |
 
@@ -782,27 +799,36 @@ All test suites follow the strict convention:
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Publish (`PublishRawAsync`)** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: |
 | **Subscribe (`SubscribeAsync`)** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: |
-| **Batch Publishing (`IBatchMessageTransport`)** | :white_check_mark: | Fallback | :white_check_mark: | Fallback | Fallback |
-| **Scheduled Deferral (`IDeferableMessageTransport`)** | :white_check_mark: | DLX Delay | :white_check_mark: | :x: (Not Implemented) | :x: |
-| **Partition Key Routing (`[PartitionKey]`)** | :x: | Routing Key | PartitionKey / SessionId | MessageGroupId (FIFO) | Partition Key |
-| **Passwordless Auth (Managed Identity / IAM)** | N/A | :x: | :white_check_mark: | IAM Roles | SASL / IAM |
-| **Dead-Letter Routing** | In-Memory DLQ | `x-dead-letter-exchange` | Native DLQ | Native Redrive Policy | Dead Letter Topic |
-| **Native AOT Compatible** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :x: (Caveat) |
+| **Batch Publishing (`IBatchMessageTransport`)** | :white_check_mark: | Sequential Fallback | :white_check_mark: (`ServiceBusMessageBatch`) | :white_check_mark: (`SendMessageBatch`) | Sequential Fallback |
+| **Scheduled Deferral (`IDeferableMessageTransport`)** | :white_check_mark: (`TimeProvider`) | :x: | :white_check_mark: (`ScheduledEnqueueTime`) | :x: | :x: |
+| **Partition Key Routing (`[PartitionKey]`)** | :white_check_mark: (Partitioned Channels) | `partition-key` Header | `PartitionKey` (+ `SessionId` opt-in) | `MessageGroupId` (`.fifo`) / Header | Record `Message.Key` |
+| **Passwordless Auth (Managed Identity / IAM)** | N/A | TLS / AMQPS | :white_check_mark: (`TokenCredential`) | IAM Roles | SASL / TLS |
+| **Dead-Letter Routing** | Via `IDeadLetterQueue` | `BasicNack(requeue: false)` (`x-dead-letter-exchange`) | Native `$DeadLetterQueue` + `IDeadLetterQueue` | Queue Redrive Policy + `IDeadLetterQueue` | Via `IDeadLetterQueue` + Offset Commit |
+| **Readiness Probe (`ITransportReadinessCheck`)** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: |
+| **Native AOT Compatible** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :x: (`librdkafka` Caveat) |
 
 ---
 
-> 🛡️ **Target Framework & Architecture Policy**: All production runtime packages target `.NET 10 (`net10.0`)` exclusively to unlock RyuJIT AVX-512 hardware vectorization, native AOT code generation, and zero-allocation primitives without conditional multi-targeting overhead ([ADR-025](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/adr/adr-025-monotargeting-dotnet-10.md)). Roslyn compiler tooling (`Generators` and `Analyzers`) targets `.NET Standard 2.0` for universal IDE and SDK host compatibility.
-
----
+> 🛡️ **Target Framework & Lifecycle Policy**: All production runtime packages target `.NET 10 LTS` (`net10.0`) exclusively to unlock RyuJIT AVX-512 hardware vectorization, Native AOT code generation, and zero-allocation primitives without conditional multi-targeting overhead ([ADR-025](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/adr/adr-025-monotargeting-dotnet-10.md)). Roslyn compiler tooling (`Generators` and `Analyzers`) targets `.NET Standard 2.0` (`netstandard2.0`) for universal IDE and SDK host compatibility.
 
 ## 🏛️ Architecture & Design Principles
+
+### Distributed Systems Invariants & Guarantees
+
+| Dimension | Contract & Boundary (`EricksonLopez.Messaging`) |
+|---|---|
+| **(a) Preconditions** | Non-null `IMessage` decorated with `[MessageType("...")]` (`ELMSG002`), non-whitespace destination, every serialized contract registered in a `JsonSerializerContext` (zero reflection fallback), handlers registered as `Scoped` (`ELMSG004`), and reserved envelope headers (`message-id`, `tenant-id`, `traceparent`, etc.) protected by `ReservedMessageHeaders`. |
+| **(b) Consistency Boundary** | Out-of-process broker transport provides **`at-least-once`** delivery; `EricksonLopez.Messaging` does **not** open database transactions or store outbox rows (`ADR-004`, `ADR-011` — pair with `EricksonLopez.Outbox` for DB atomicity). Consumer deduplication is **effectively-once** per `(MessageId, TenantId, handlerScope)` when backed by `EricksonLopez.Messaging.Idempotency` (`OwnerToken` + `ConcurrencyVersion` claim fencing). |
+| **(c) Failure Model** | API boundary violations throw standard guard exceptions (`ArgumentNullException`, `ArgumentException`); operational dispatch and handler outcomes return `ValueTask<Result>` mapped deterministically to `TransportAckResult`: `Ack` on `Result.Success()`, `NackRequeue` on transient/cancelled/open-circuit/`InFlightConflict`, and `IDeadLetterQueue` / `DeadLetter` on fatal/validation rejections (`SecretRedactor` applied). |
+| **(d) Temporal & Lease Semantics** | `RetryMiddleware` applies exponential backoff with full jitter via `TimeProvider`; `CircuitBreakerOptions.SamplingDuration` and `BreakDuration` govern circuit transitions; `HandlerTimeoutOptions.Timeout` enforces linked cancellation deadlines; `IDeferableMessageTransport.DeferRawAsync` schedules delayed redelivery; `MessagingIdempotencyOptions.RetentionBuffer` extends durable deduplication retention beyond lease expiration. |
+| **(e) Safety vs. Liveness** | **Safety**: `System.Threading.Lock`, monotonic Kafka offset watermarks (`PartitionOffsetTracker`), bounded `InMemoryMessageDeduplicationStore` LRU eviction, and `OwnerToken` claim fencing protect correctness under concurrency. **Liveness**: `BoundedChannelFullMode.Wait` backpressure, per-message `IServiceScope`, and graceful `DrainInFlightMessagesAsync` prevent thread/memory exhaustion and message loss on shutdown. |
 
 ### Message Dispatch & Consumption Lifecycle
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Broker as Message Broker / Transport
+    participant Broker as "Message Broker / Transport"
     participant Consumer as IMessageConsumer
     participant Serializer as NativeAotJsonSerializer
     participant Pipeline as Middleware Pipeline
@@ -812,22 +838,22 @@ sequenceDiagram
     participant Timeout as HandlerTimeoutMiddleware
     participant Dispatcher as DefaultMessageDispatcher
     participant Scope as IServiceScope
-    participant Handler as IMessageHandler<T>
+    participant Handler as "IMessageHandler<T>"
 
-    Broker->>Consumer: SubscribeAsync callback (payload, metadata)
-    Consumer->>Serializer: Deserialize(payload, targetType)
-    Serializer-->>Consumer: MessageEnvelope<T>
-    Consumer->>Pipeline: InvokeAsync(context)
-    Pipeline->>Upcaster: Check & Upcast Schema
-    Upcaster->>CB: Evaluate Circuit State (Closed?)
-    CB->>Retry: Execute with Backoff Policy
-    Retry->>Timeout: Execute with Linked CancellationToken
-    Timeout->>Dispatcher: DispatchAsync(message, context)
-    Dispatcher->>Scope: CreateScope() & Resolve Handler
-    Scope->>Handler: HandleAsync(message, context, token)
-    Handler-->>Dispatcher: ValueTask<Result>
-    Dispatcher-->>Consumer: Result.Success() / Result.Failure()
-    Consumer->>Broker: TransportAckResult (Ack / NackRequeue / DeadLetter)
+    Broker->>Consumer: "SubscribeAsync callback (payload, metadata)"
+    Consumer->>Serializer: "Deserialize(payload, targetType)"
+    Serializer-->>Consumer: "MessageEnvelope<T>"
+    Consumer->>Pipeline: "InvokeAsync(context)"
+    Pipeline->>Upcaster: "Check & Upcast Schema"
+    Upcaster->>CB: "Evaluate Circuit State (Closed?)"
+    CB->>Retry: "Execute with Backoff Policy"
+    Retry->>Timeout: "Execute with Linked CancellationToken"
+    Timeout->>Dispatcher: "DispatchAsync(message, context)"
+    Dispatcher->>Scope: "CreateScope() & Resolve Handler"
+    Scope->>Handler: "HandleAsync(message, context, token)"
+    Handler-->>Dispatcher: "ValueTask<Result>"
+    Dispatcher-->>Consumer: "Result.Success() / Result.Failure()"
+    Consumer->>Broker: "TransportAckResult (Ack / NackRequeue / DeadLetter)"
 ```
 
 ---
@@ -838,14 +864,14 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> Closed
     
-    Closed --> Open: Failure threshold exceeded (e.g. 5 failures)
-    Closed --> Closed: Success or failure below threshold
+    Closed --> Open: "Failure threshold exceeded (e.g. 5 failures)"
+    Closed --> Closed: "Success or failure below threshold"
     
-    Open --> HalfOpen: Break duration elapsed (e.g. 30s)
-    Open --> Open: Fast-fail incoming messages with Result.Failure
+    Open --> HalfOpen: "Break duration elapsed (e.g. 30s)"
+    Open --> Open: "Fast-fail incoming messages with Result.Failure"
     
-    HalfOpen --> Closed: Probe message execution succeeds
-    HalfOpen --> Open: Probe message execution fails
+    HalfOpen --> Closed: "Probe message execution succeeds"
+    HalfOpen --> Open: "Probe message execution fails"
 ```
 
 ---
@@ -890,7 +916,7 @@ stateDiagram-v2
 
 ---
 
-## 🌐 Part of the Ecosystem
+## 🌐 Part of the EricksonLopez Ecosystem
 
 `EricksonLopez.Messaging` is a foundational component of the **EricksonLopez** .NET ecosystem:
 

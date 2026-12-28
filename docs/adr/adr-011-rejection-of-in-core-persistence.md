@@ -16,5 +16,5 @@ Adding database drivers, EF Core bindings, or message store persistence directly
 
 ## Consequences
 - Core package remains ultra-lightweight and dependency-minimal.
-- Seamless compatibility with Native AOT and arbitrary persistence engines.
+- Unconstrained compatibility with Native AOT and arbitrary persistence engines.
 - Clear separation of concerns in modular ecosystem.

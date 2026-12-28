@@ -5,6 +5,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Messaging.Contracts;
+using EricksonLopez.Messaging.Diagnostics;
 using EricksonLopez.Result;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -46,7 +47,7 @@ public sealed class HandlerTimeoutMiddleware : IMessageMiddleware
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="next"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="next"/> is <see langword="null"/>.</exception>
     public async ValueTask<Result> InvokeAsync(
         MessageContext context,
         MessageExecutionDelegate next,
@@ -74,7 +75,7 @@ public sealed class HandlerTimeoutMiddleware : IMessageMiddleware
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Message processing timed out after {TimeoutMs}ms for message '{MessageId}'", _options.Timeout.TotalMilliseconds, context.Metadata.MessageId);
+            MessagingLog.HandlerTimedOut(_logger, ex, _options.Timeout.TotalMilliseconds, context.Metadata.MessageId);
             return Result.Failure(Error.Failure(
                 code: "Messaging.Handler.Timeout",
                 description: $"Message processing exceeded the configured timeout of {_options.Timeout.TotalSeconds}s."));

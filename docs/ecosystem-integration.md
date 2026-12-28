@@ -45,23 +45,23 @@ A fundamental rule of this ecosystem is the strict boundary between domain event
 
 ```mermaid
 flowchart TD
-    subgraph Domain Layer
-        AR[Aggregate Root] -->|Raises| DE[IDomainEvent]
-        DE -->|In-Process Dispatch| DH[Domain Event Handler]
+    subgraph DomainLayer["Domain Layer"]
+        AR["Aggregate Root"] -->|"Raises"| DE["IDomainEvent"]
+        DE -->|"In-Process Dispatch"| DH["Domain Event Handler"]
     end
 
-    subgraph Persistence Layer
-        DH -->|Writes to Outbox| Outbox[(Outbox Storage Table)]
+    subgraph PersistenceLayer["Persistence Layer"]
+        DH -->|"Writes to Outbox"| Outbox[("Outbox Storage Table")]
     end
 
-    subgraph Outbox Relay Background Worker
-        Outbox -->|Polls & Deserializes| Relay[Outbox Relay Service]
-        Relay -->|Publishes as| Msg[IMessage Contract]
-        Msg -->|PublishAsync| Pub[IMessagePublisher]
+    subgraph OutboxRelay["Outbox Relay Background Worker"]
+        Outbox -->|"Polls & Deserializes"| Relay["Outbox Relay Service"]
+        Relay -->|"Publishes as"| Msg["IMessage Contract"]
+        Msg -->|"PublishAsync"| Pub["IMessagePublisher"]
     end
 
-    subgraph Distributed Broker
-        Pub -->|Network Transport| Broker[(RabbitMQ / Kafka / Azure Service Bus)]
+    subgraph DistributedBroker["Distributed Broker"]
+        Pub -->|"Network Transport"| Broker[("RabbitMQ / Kafka / Azure Service Bus")]
     end
 ```
 
@@ -87,9 +87,11 @@ builder.Services.AddMessagingEventPublisher(options =>
 ```
 
 When `IEventPublisher.PublishAsync(event)` is invoked, `MessagingEventPublisher`:
-1. Wraps the event payload into an `IMessage` envelope.
-2. Extracts metadata and correlation IDs.
+1. Wraps the event payload into an `IMessage` envelope (or `CloudEvent<TEvent>` when `UseCloudEventsEnvelope = true`, plus binary `ce-*` headers when `PropagateCloudEventsHeaders = true`).
+2. Propagates `EventContext` metadata, correlation/causation IDs, and deterministic `StaticEventTypeRegistry` cloud event types.
 3. Forwards the message to `IMessagePublisher.PublishAsync()`.
+
+Inbound CloudEvents published through an Outbox or external broker can be consumed via `CloudEventMessageHandlerAdapter<TEvent>` using `AddMessagingCloudEventHandler<TEvent, THandler>()` or `AddMessagingCloudEventEnvelopeHandler<TEvent, THandler>()`, restoring `EventContext` before invoking your `EricksonLopez.Events.Contracts` handler.
 
 ---
 

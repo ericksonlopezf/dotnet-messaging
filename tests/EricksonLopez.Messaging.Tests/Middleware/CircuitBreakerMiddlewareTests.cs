@@ -668,7 +668,7 @@ public class CircuitBreakerMiddlewareTests
     {
         var middleware = new CircuitBreakerMiddleware(new CircuitBreakerOptions());
         var lockField = typeof(CircuitBreakerMiddleware).GetField("_lock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        var lockObj = lockField!.GetValue(middleware)!;
+        var lockObj = (Lock)lockField!.GetValue(middleware)!;
 
         var lockAcquired = new ManualResetEventSlim(false);
         var releaseLock = new ManualResetEventSlim(false);

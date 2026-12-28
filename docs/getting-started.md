@@ -140,7 +140,7 @@ var result = await publisher.PublishAsync(
 |---|---|
 | Production broker integration | [Cookbook](cookbook.md) (Recipes 6-9) |
 | Architecture internals | [Architecture Blueprint](architecture.md) |
-| Full API reference | [Public API Reference](public-api-reference.md) |
+| Full API reference | [API Reference](api-reference.md) |
 | Best practices | [Best Practices](best-practices.md) |
 | Integration testing | [Cookbook](cookbook.md) (Recipe 12) |
 | Performance tuning | [Performance Guide](performance-guide.md) |

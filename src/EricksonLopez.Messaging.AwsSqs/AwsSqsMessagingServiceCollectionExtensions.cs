@@ -3,6 +3,7 @@ using System;
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Messaging.Transport.AwsSqs;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -17,7 +18,7 @@ public static class AwsSqsMessagingServiceCollectionExtensions
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configure">The delegate to configure AWS SQS transport options, if specified.</param>
     /// <returns>The configured <see cref="IServiceCollection"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     public static IServiceCollection AddAwsSqsMessagingTransport(
         this IServiceCollection services,
         Action<AwsSqsTransportOptions>? configure = null)
@@ -32,7 +33,16 @@ public static class AwsSqsMessagingServiceCollectionExtensions
             services.Configure(configure);
         }
 
-        services.AddSingleton<IMessageTransport, AwsSqsMessageTransport>();
+        services.RemoveAll<IMessageTransport>();
+        services.RemoveAll<IBatchMessageTransport>();
+        services.RemoveAll<IDeferableMessageTransport>();
+        services.RemoveAll<ITransportReadinessCheck>();
+        services.RemoveAll<AwsSqsMessageTransport>();
+
+        services.AddSingleton<AwsSqsMessageTransport>();
+        services.AddSingleton<IMessageTransport>(static sp => sp.GetRequiredService<AwsSqsMessageTransport>());
+        services.AddSingleton<IBatchMessageTransport>(static sp => sp.GetRequiredService<AwsSqsMessageTransport>());
+        services.AddSingleton<ITransportReadinessCheck>(static sp => sp.GetRequiredService<AwsSqsMessageTransport>());
         return services;
     }
 }

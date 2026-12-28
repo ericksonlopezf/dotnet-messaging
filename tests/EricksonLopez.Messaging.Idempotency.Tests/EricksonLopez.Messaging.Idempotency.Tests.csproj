@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1707;CA2211;CA1861;CA1725;CA1806</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EricksonLopez.Messaging.Abstractions\EricksonLopez.Messaging.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Messaging\EricksonLopez.Messaging.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Messaging.Events\EricksonLopez.Messaging.Events.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Messaging.Idempotency\EricksonLopez.Messaging.Idempotency.csproj" />
+    <ProjectReference Include="..\..\src\EricksonLopez.Messaging.Testing\EricksonLopez.Messaging.Testing.csproj" />
+    <PackageReference Include="EricksonLopez.Events.Contracts" />
+  </ItemGroup>
+</Project>

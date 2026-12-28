@@ -1,10 +1,13 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Linq;
 using Amazon.SQS;
 using AwesomeAssertions;
+using EricksonLopez.Messaging.Hosting;
 using EricksonLopez.Messaging.Transport;
 using EricksonLopez.Messaging.Transport.AwsSqs;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -58,5 +61,53 @@ public class AwsSqsMessagingServiceCollectionExtensionsTests
         var transport = provider.GetService<IMessageTransport>();
         transport.Should().NotBeNull();
         transport.Should().BeOfType<AwsSqsMessageTransport>();
+    }
+
+    [Fact]
+    public void AddAwsSqsMessagingTransport_WhenPreExistingTransportRegistered_ReplacesWithAwsSqsTransport()
+    {
+        var services = new ServiceCollection();
+        var existingTransport = Substitute.For<IMessageTransport>();
+        services.AddSingleton(existingTransport);
+
+        var client = Substitute.For<IAmazonSQS>();
+        services.AddSingleton(client);
+        services.AddAwsSqsMessagingTransport();
+
+        using var provider = services.BuildServiceProvider();
+        var transports = System.Linq.Enumerable.ToList(provider.GetServices<IMessageTransport>());
+        transports.Should().ContainSingle();
+        transports[0].Should().BeOfType<AwsSqsMessageTransport>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AddMessaging_And_AddAwsSqs_OrderInvariance_RegistersExactlyOneTransportAndOneHostedService(bool addMessagingFirst)
+    {
+        var services = new ServiceCollection();
+        var client = Substitute.For<IAmazonSQS>();
+        services.AddSingleton(client);
+
+        if (addMessagingFirst)
+        {
+            services.AddMessaging();
+            services.AddAwsSqsMessagingTransport();
+        }
+        else
+        {
+            services.AddAwsSqsMessagingTransport();
+            services.AddMessaging();
+        }
+
+        using var provider = services.BuildServiceProvider();
+        var transports = provider.GetServices<IMessageTransport>().ToList();
+        transports.Should().ContainSingle();
+        transports[0].Should().BeOfType<AwsSqsMessageTransport>();
+
+        var hostedServices = provider.GetServices<IHostedService>()
+            .Where(s => s is MessagingConsumerHostedService)
+            .ToList();
+        hostedServices.Should().ContainSingle();
     }
 }

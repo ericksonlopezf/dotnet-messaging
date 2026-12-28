@@ -1,6 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -270,6 +271,7 @@ public class KafkaMessageTransportTests
     {
         var producer = Substitute.For<IProducer<string, byte[]>>();
         var logger = Substitute.For<ILogger<KafkaMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         producer.ProduceAsync(Arg.Any<string>(), Arg.Any<Message<string, byte[]>>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new KafkaException(new Confluent.Kafka.Error(ErrorCode.BrokerNotAvailable, "Broker down")));
 
@@ -640,6 +642,7 @@ public class KafkaMessageTransportTests
     {
         var consumer = Substitute.For<IConsumer<string, byte[]>>();
         var logger = Substitute.For<ILogger<KafkaMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         using var cts = new CancellationTokenSource();
 
         var tcsLogged = new TaskCompletionSource<bool>();
@@ -1166,15 +1169,17 @@ public class KafkaMessageTransportTests
     }
 
     [Fact]
-    public async Task DisposeAsync_WaitsForRunningBackgroundTasksToComplete()
+    public async Task DisposeAsync_WithRunningBackgroundTasks_WaitsForCompletion()
     {
         var producer = Substitute.For<IProducer<string, byte[]>>();
         var consumer = Substitute.For<IConsumer<string, byte[]>>();
         var bgCompleted = false;
+        var consumeEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         consumer.Consume(Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
+                consumeEntered.TrySetResult(true);
                 var ct = callInfo.Arg<CancellationToken>();
                 try
                 {
@@ -1191,7 +1196,7 @@ public class KafkaMessageTransportTests
         var transport = new KafkaMessageTransport(producer: producer, consumerFactory: _ => consumer);
         await transport.SubscribeAsync("t1", (_, _, _) => ValueTask.FromResult(TransportAckResult.Ack), new TransportSubscriptionOptions());
 
-        await Task.Delay(30);
+        await consumeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await transport.DisposeAsync();
 
         bgCompleted.Should().BeTrue();
@@ -1205,6 +1210,7 @@ public class KafkaMessageTransportTests
         var taskFinished = false;
         var consumerClosed = false;
         var taskFinishedBeforeClose = false;
+        var closedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var message = new ConsumeResult<string, byte[]>
         {
@@ -1230,6 +1236,7 @@ public class KafkaMessageTransportTests
         {
             consumerClosed = true;
             taskFinishedBeforeClose = taskFinished;
+            closedSignal.TrySetResult(true);
         });
 
         using var cts = new CancellationTokenSource();
@@ -1243,7 +1250,7 @@ public class KafkaMessageTransportTests
             return TransportAckResult.Ack;
         }, new TransportSubscriptionOptions { MaxConcurrency = 2 }, cts.Token);
 
-        await Task.Delay(150);
+        await closedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await transport.DisposeAsync();
 
         taskFinished.Should().BeTrue();
@@ -1281,6 +1288,7 @@ public class KafkaMessageTransportTests
         int activeHandlers = 0;
         int maxObserved = 0;
         int completedCount = 0;
+        var allCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var lockObj = new object();
 
         await transport.SubscribeAsync("topic", async (_, _, ct) =>
@@ -1289,11 +1297,14 @@ public class KafkaMessageTransportTests
             lock (lockObj) { maxObserved = Math.Max(maxObserved, cur); }
             await Task.Delay(40, CancellationToken.None);
             Interlocked.Decrement(ref activeHandlers);
-            Interlocked.Increment(ref completedCount);
+            if (Interlocked.Increment(ref completedCount) == 4)
+            {
+                allCompleted.TrySetResult(true);
+            }
             return TransportAckResult.Ack;
         }, new TransportSubscriptionOptions { MaxConcurrency = 2 }, cts.Token);
 
-        await Task.Delay(250);
+        await allCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cts.Cancel();
 
         completedCount.Should().Be(4);
@@ -1341,10 +1352,21 @@ public class KafkaMessageTransportTests
             throw new InvalidOperationException("Boom");
         }, new TransportSubscriptionOptions { MaxConcurrency = 2 }, cts.Token);
 
-        await Task.Delay(100);
-
         var tp = new TopicPartition("topic", 0);
-        transport.PartitionTrackers.TryGetValue(tp, out var tracker).Should().BeTrue();
+        var deadline = Stopwatch.StartNew();
+        PartitionOffsetTracker? tracker = null;
+        while (deadline.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            if (Volatile.Read(ref callCount) >= 2 &&
+                transport.PartitionTrackers.TryGetValue(tp, out tracker) &&
+                tracker.InFlightCount == 0)
+            {
+                break;
+            }
+            await Task.Delay(10);
+        }
+
+        transport.PartitionTrackers.TryGetValue(tp, out tracker).Should().BeTrue();
         tracker!.InFlightCount.Should().Be(0);
 
         await transport.DisposeAsync();
@@ -1380,10 +1402,15 @@ public class KafkaMessageTransportTests
             consumerFactory: _ => consumer,
             options: Microsoft.Extensions.Options.Options.Create(new KafkaTransportOptions { EnableAutoCommit = true }));
 
-        await transport.SubscribeAsync("topic", (_, _, _) => ValueTask.FromResult(TransportAckResult.NackRequeue),
+        var handlerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await transport.SubscribeAsync("topic", (_, _, _) =>
+            {
+                handlerCompleted.TrySetResult(true);
+                return ValueTask.FromResult(TransportAckResult.NackRequeue);
+            },
             new TransportSubscriptionOptions { MaxConcurrency = 2 }, cts.Token);
 
-        await Task.Delay(100);
+        await handlerCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         var tp = new TopicPartition("topic", 0);
         transport.PartitionTrackers.TryGetValue(tp, out var tracker).Should().BeTrue();

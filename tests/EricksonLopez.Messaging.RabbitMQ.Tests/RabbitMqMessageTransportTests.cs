@@ -92,7 +92,7 @@ public class RabbitMqMessageTransportTests
     }
 
     [Fact]
-    public void Dispose_DisposesLocksAndResources()
+    public void Dispose_ActiveTransport_DisposesLocksAndResources()
     {
         var transport = new RabbitMqMessageTransport();
         var initLockField = typeof(RabbitMqMessageTransport).GetField("_initLock", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -112,7 +112,7 @@ public class RabbitMqMessageTransportTests
     }
 
     [Fact]
-    public async Task DisposeAsync_DisposesLocksAndResources()
+    public async Task DisposeAsync_ActiveTransport_DisposesLocksAndResources()
     {
         var transport = new RabbitMqMessageTransport();
         var initLockField = typeof(RabbitMqMessageTransport).GetField("_initLock", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -384,7 +384,8 @@ public class RabbitMqMessageTransportTests
         var results = await Task.WhenAll(tasks);
         results.All(r => r.IsSuccess).Should().BeTrue();
 
-        await connection.Received(1).CreateChannelAsync(Arg.Any<CreateChannelOptions>(), Arg.Any<CancellationToken>());
+        await connectionFactory.Received(1).CreateConnectionAsync(Arg.Any<CancellationToken>());
+        await connection.Received().CreateChannelAsync(Arg.Any<CreateChannelOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -440,6 +441,7 @@ public class RabbitMqMessageTransportTests
         var connection = Substitute.For<IConnection>();
         var channel = Substitute.For<IChannel>();
         var logger = Substitute.For<ILogger<RabbitMqMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         channel.IsOpen.Returns(true);
         connection.CreateChannelAsync(Arg.Any<CreateChannelOptions>(), Arg.Any<CancellationToken>())
@@ -479,6 +481,7 @@ public class RabbitMqMessageTransportTests
         var connection = Substitute.For<IConnection>();
         var channel = Substitute.For<IChannel>();
         var logger = Substitute.For<ILogger<RabbitMqMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         channel.IsOpen.Returns(true);
         connection.CreateChannelAsync(Arg.Any<CreateChannelOptions>(), Arg.Any<CancellationToken>())
@@ -575,6 +578,7 @@ public class RabbitMqMessageTransportTests
     {
         var connectionFactory = Substitute.For<IConnectionFactory>();
         var logger = Substitute.For<ILogger<RabbitMqMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Socket refused"));

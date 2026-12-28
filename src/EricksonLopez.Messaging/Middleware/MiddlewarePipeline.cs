@@ -38,7 +38,7 @@ public sealed class MiddlewarePipeline
     /// </summary>
     /// <param name="terminalHandler">The terminal handler delegate to execute at the end of the pipeline.</param>
     /// <returns>The composed delegate pipeline ready for zero-allocation execution.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="terminalHandler"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="terminalHandler"/> is <see langword="null"/>.</exception>
     public MessageExecutionDelegate BuildChain(MessageExecutionDelegate terminalHandler)
     {
         ArgumentNullException.ThrowIfNull(terminalHandler);
@@ -61,7 +61,7 @@ public sealed class MiddlewarePipeline
     /// <param name="terminalHandler">The terminal handler delegate to execute at the end of the pipeline.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>
-    /// A value task representing the asynchronous operation. The task result contains a <see cref="Result"/>
+    /// A <see cref="ValueTask{TResult}"/> representing the asynchronous (or synchronously completed) operation. The result contains a <see cref="Result"/>
     /// indicating the execution outcome.
     /// </returns>
     /// <remarks>

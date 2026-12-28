@@ -1,4 +1,4 @@
-# NuGet Package Ecosystem & Developer Guide
+﻿# NuGet Package Ecosystem & Developer Guide
 
 This document describes the package ecosystem, Central Package Management (CPM), compatibility matrices, sample applications, and benchmark suites for `EricksonLopez.Messaging`.
 
@@ -6,7 +6,7 @@ This document describes the package ecosystem, Central Package Management (CPM),
 
 ## 1. Produced NuGet Packages
 
-The solution produces 11 individual NuGet packages targeting `.NET 10.0` and `.NET Standard 2.0`:
+The solution produces 12 individual NuGet packages targeting `.NET 10.0` and `.NET Standard 2.0`:
 
 | Package ID | Target Framework | IsPackable | Description |
 | :--- | :--- | :---: | :--- |
@@ -19,6 +19,7 @@ The solution produces 11 individual NuGet packages targeting `.NET 10.0` and `.N
 | **`EricksonLopez.Messaging.AwsSqs`** | `net10.0` | `true` | AWS SQS transport driver supporting Standard and FIFO queues. |
 | **`EricksonLopez.Messaging.Kafka`** | `net10.0` | `true` | Apache Kafka transport driver with partition key routing and consumer groups. |
 | **`EricksonLopez.Messaging.Events`** | `net10.0` | `true` | Integration bridge implementing `IEventPublisher` backed by messaging transports. |
+| **`EricksonLopez.Messaging.Idempotency`** | `net10.0` | `true` | Distributed message deduplication adapter backed by `EricksonLopez.Idempotency.Abstractions`. |
 | **`EricksonLopez.Messaging.OpenTelemetry`** | `net10.0` | `true` | OpenTelemetry Semantic Conventions v1.26+ tracing and metrics instrumentation. |
 | **`EricksonLopez.Messaging.Testing`** | `net10.0` | `true` | Testing harness with `InMemoryTestHarness` and message tracking lists. |
 
@@ -28,15 +29,16 @@ The solution produces 11 individual NuGet packages targeting `.NET 10.0` and `.N
 
 ```mermaid
 graph TD
-    Abstractions["EricksonLopez.Messaging.Abstractions<br/><i>(Pure Contracts)</i>"]
-    Core["EricksonLopez.Messaging<br/><i>(Core Engine)</i>"]
-    Generators["EricksonLopez.Messaging.Generators<br/><i>(Roslyn Generator)</i>"]
-    Analyzers["EricksonLopez.Messaging.Analyzers<br/><i>(Roslyn Analyzers)</i>"]
+    Abstractions["EricksonLopez.Messaging.Abstractions (Pure Contracts)"]
+    Core["EricksonLopez.Messaging (Core Engine)"]
+    Generators["EricksonLopez.Messaging.Generators (Roslyn Generator)"]
+    Analyzers["EricksonLopez.Messaging.Analyzers (Roslyn Analyzers)"]
     RabbitMQ["EricksonLopez.Messaging.RabbitMQ"]
     AzureSB["EricksonLopez.Messaging.AzureServiceBus"]
     AwsSqs["EricksonLopez.Messaging.AwsSqs"]
     Kafka["EricksonLopez.Messaging.Kafka"]
     Events["EricksonLopez.Messaging.Events"]
+    Idempotency["EricksonLopez.Messaging.Idempotency"]
     OTel["EricksonLopez.Messaging.OpenTelemetry"]
     Testing["EricksonLopez.Messaging.Testing"]
 
@@ -48,6 +50,7 @@ graph TD
     OTel --> Core
     Testing --> Core
     Events --> Abstractions
+    Idempotency --> Abstractions
 ```
 
 ---
@@ -58,38 +61,40 @@ All package versions are centrally managed in `Directory.Packages.props`:
 
 | Dependency Group | Package Name | Pinned Version | Consumed By |
 | :--- | :--- | :--- | :--- |
-| **Core & Extensions** | `Microsoft.Extensions.DependencyInjection.Abstractions` | `9.0.2` | Core, Events |
-| | `Microsoft.Extensions.DependencyInjection` | `9.0.2` | Core, Sample, Benchmarks |
-| | `Microsoft.Extensions.Logging.Abstractions` | `9.0.2` | Core |
-| | `Microsoft.Extensions.Logging` | `9.0.2` | Core |
-| | `Microsoft.Extensions.Logging.Console` | `9.0.2` | Sample |
-| | `Microsoft.Extensions.Hosting.Abstractions` | `9.0.2` | Core |
-| | `Microsoft.Extensions.Hosting` | `9.0.2` | Sample |
-| | `Microsoft.Extensions.Options` | `9.0.2` | Core |
-| | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | `9.0.2` | Core |
-| | `EricksonLopez.Result` | `1.0.0` | Abstractions |
-| | `EricksonLopez.Events.Contracts` | `1.0.0` | Events |
-| **Brokers & Cloud** | `RabbitMQ.Client` | `7.1.1` | RabbitMQ |
-| | `Azure.Messaging.ServiceBus` | `7.18.4` | AzureServiceBus |
-| | `Azure.Identity` | `1.13.2` | AzureServiceBus |
-| | `Confluent.Kafka` | `2.8.0` | Kafka |
-| | `AWSSDK.SQS` | `3.7.400.77` | AwsSqs |
-| **Observability** | `OpenTelemetry` | `1.11.2` | OpenTelemetry |
-| | `OpenTelemetry.Api` | `1.11.2` | OpenTelemetry |
-| | `OpenTelemetry.Extensions.Hosting` | `1.11.2` | Sample |
-| | `OpenTelemetry.Exporter.Console` | `1.11.2` | Sample |
-
-| **Roslyn Tooling** | `Microsoft.CodeAnalysis.CSharp` | `4.8.0` | Analyzers, Generators |
-| | `Microsoft.CodeAnalysis.Analyzers` | `3.3.4` | Analyzers, Generators |
-| | `Microsoft.CodeAnalysis.Common` | `4.8.0` | Transitive (via `Microsoft.CodeAnalysis.CSharp`) |
-| **Testing & Benchmarks** | `Microsoft.NET.Test.Sdk` | `17.14.1` | All Test Projects |
+| **Core & Extensions** | `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.12` | Abstractions, Core, Transports, Events |
+| | `Microsoft.Extensions.DependencyInjection` | `10.0.12` | Core, Sample, Benchmarks, Tests |
+| | `Microsoft.Extensions.Logging.Abstractions` | `10.0.12` | Core, Transports |
+| | `Microsoft.Extensions.Logging` | `10.0.12` | Sample, Tests |
+| | `Microsoft.Extensions.Logging.Console` | `10.0.12` | Sample |
+| | `Microsoft.Extensions.Hosting.Abstractions` | `10.0.12` | Core |
+| | `Microsoft.Extensions.Hosting` | `10.0.12` | Sample, Tests |
+| | `Microsoft.Extensions.Options` | `10.0.12` | Core, Transports, Events |
+| | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | `10.0.12` | Core |
+| | `EricksonLopez.Result` | `4.0.0` | Abstractions, Core, Tests |
+| | `EricksonLopez.Events.Contracts` | `3.0.0` | Events, Events.Tests |
+| | `EricksonLopez.Events.CloudEvents` | `3.0.0` | Events, Events.Tests |
+| | `EricksonLopez.Idempotency.Abstractions` | `3.0.0` | Idempotency, Idempotency.Tests |
+| **Brokers & Cloud** | `RabbitMQ.Client` | `7.2.2` | RabbitMQ |
+| | `Azure.Messaging.ServiceBus` | `7.20.2` | AzureServiceBus |
+| | `Azure.Identity` | `1.21.0` | AzureServiceBus |
+| | `Confluent.Kafka` | `2.15.1` | Kafka |
+| | `AWSSDK.SQS` | `4.0.100.14` | AwsSqs |
+| **Observability** | `OpenTelemetry` | `1.19.1` | OpenTelemetry, Sample, Tests |
+| | `OpenTelemetry.Api` | `1.19.1` | OpenTelemetry |
+| | `OpenTelemetry.Extensions.Hosting` | `1.19.1` | OpenTelemetry, Sample |
+| | `OpenTelemetry.Exporter.Console` | `1.19.1` | Sample |
+| **Roslyn Tooling** | `Microsoft.CodeAnalysis.CSharp` | `5.9.0` | Analyzers, Generators, Tests |
+| | `Microsoft.CodeAnalysis.Analyzers` | `5.9.0` | Analyzers, Generators |
+| | `Microsoft.CodeAnalysis.Common` | `5.9.0` | Analyzers, Generators, Tests |
+| **Build & SourceLink** | `Microsoft.SourceLink.GitHub` | `10.0.401` | All Packable Projects (`Directory.Build.props`) |
+| **Testing & Benchmarks** | `Microsoft.NET.Test.Sdk` | `18.10.1` | All Test Projects |
 | | `xunit` | `2.9.3` | All Test Projects |
-| | `xunit.runner.visualstudio` | `3.0.2` | All Test Projects |
-| | `coverlet.collector` | `6.0.4` | All Test Projects |
-| | `AwesomeAssertions` | `9.5.0` | All Test Projects |
+| | `xunit.runner.visualstudio` | `4.0.0` | All Test Projects |
+| | `coverlet.collector` | `10.0.1` | All Test Projects |
+| | `AwesomeAssertions` | `9.6.0` | All Test Projects |
 | | `NSubstitute` | `6.2.0` | All Test Projects |
-| | `FsCheck.Xunit` | `3.3.4` | All Test Projects |
-| | `BenchmarkDotNet` | `0.14.0` | Benchmarks |
+| | `FsCheck.Xunit` | `3.4.0` | Messaging.Tests |
+| | `BenchmarkDotNet` | `0.15.8` | Benchmarks |
 
 ---
 
@@ -99,22 +104,22 @@ All package versions are centrally managed in `Directory.Packages.props`:
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Publish (`PublishRawAsync`)** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: |
 | **Subscribe (`SubscribeAsync`)** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: |
-| **Batch Publishing (`IBatchMessageTransport`)** | :white_check_mark: | Fallback | :white_check_mark: | Fallback | Fallback |
-| **Scheduled Deferral (`IDeferableMessageTransport`)** | :white_check_mark: | DLX Delay | :white_check_mark: | :white_check_mark: | :x: |
-| **Partition Key Routing (`[PartitionKey]`)** | :x: | Routing Key | PartitionKey / SessionId | MessageGroupId (FIFO) | Partition Key |
-| **Passwordless Auth (Managed Identity)** | N/A | :x: | :white_check_mark: | IAM Roles | SASL / IAM |
-| **Dead-Letter Handling** | In-Memory DLQ | `x-dead-letter-exchange` | Native DLQ | Native Redrive Policy | Dead Letter Topic |
+| **Batch Publishing (`IBatchMessageTransport`)** | :white_check_mark: | Sequential Fallback | :white_check_mark: (`ServiceBusMessageBatch`) | :white_check_mark: (`SendMessageBatch`) | Sequential Fallback |
+| **Scheduled Deferral (`IDeferableMessageTransport`)** | :white_check_mark: | :x: | :white_check_mark: | :x: | :x: |
+| **Partition Key Routing (`[PartitionKey]`)** | :white_check_mark: (Partitioned Channels) | `partition-key` Header | `PartitionKey` (+ `SessionId` opt-in) | `MessageGroupId` (`.fifo`) / Header | Record `Message.Key` |
+| **Passwordless Auth (Managed Identity)** | N/A | TLS / AMQPS | :white_check_mark: | IAM Roles | SASL / TLS |
+| **Dead-Letter Handling** | Via `IDeadLetterQueue` | `x-dead-letter-exchange` | Native `$DeadLetterQueue` + `IDeadLetterQueue` | Queue Redrive Policy + `IDeadLetterQueue` | Via `IDeadLetterQueue` + Offset Commit |
 | **Native AOT Compatible** | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: | :x: *(Confluent.Kafka librdkafka C-binding)* |
 
 ---
 
 ## 5. Sample Application
 
-The repository includes a runnable sample in `samples/EricksonLopez.Messaging.Sample`:
+The repository includes a runnable progressive showcase in `samples/EricksonLopez.Messaging.Showcase`:
 
 ```bash
-# Run the sample console application
-dotnet run --project samples/EricksonLopez.Messaging.Sample/EricksonLopez.Messaging.Sample.csproj
+# Run all 12 levels of the progressive showcase application
+dotnet run --project samples/EricksonLopez.Messaging.Showcase/EricksonLopez.Messaging.Showcase.csproj -- --all
 ```
 
 ### Highlights Demonstrated in Sample:

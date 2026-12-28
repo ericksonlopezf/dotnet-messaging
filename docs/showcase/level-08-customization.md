@@ -89,7 +89,7 @@ public sealed class CustomBatchTransport : IMessageTransport, IBatchMessageTrans
     public ValueTask<Result> SubscribeAsync(
         string destination,
         Func<ReadOnlyMemory<byte>, TransportMessageMetadata, CancellationToken, ValueTask<TransportAckResult>> handler,
-        TransportSubscriptionOptions? options = null,
+        TransportSubscriptionOptions options,
         CancellationToken cancellationToken = default)
     {
         // Custom subscription loop
@@ -110,9 +110,9 @@ To use alternative serialization formats (Protobuf, MessagePack, Avro):
 public interface IMessageSerializer
 {
     string ContentType { get; }
-    ReadOnlyMemory<byte> Serialize<T>(T message);
-    void Serialize<T>(T message, IBufferWriter<byte> writer);
-    T? Deserialize<T>(ReadOnlyMemory<byte> payload);
-    object? Deserialize(ReadOnlyMemory<byte> payload, Type messageType);
+    ReadOnlyMemory<byte> Serialize<T>(T message) where T : notnull;
+    void Serialize<T>(T message, IBufferWriter<byte> writer) where T : notnull;
+    T Deserialize<T>(ReadOnlyMemory<byte> bytes);
+    object Deserialize(ReadOnlyMemory<byte> bytes, Type messageType);
 }
 ```

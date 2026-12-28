@@ -90,13 +90,13 @@ Replaced with live Codecov and GitHub Actions status badges.
 | :--- | :--- |
 | **Priority** | P1 (High) |
 | **Category** | Release Automation / Auditability |
-| **Status** | ⚠️ **Tracked for Release** |
+| **Status** | ✅ **Remediated** |
 
 ### Description
 Commits require Conventional Commits format (`feat:`, `fix:`) for Release Please automation.
 
-### Remediation
-Enforce Conventional Commits on subsequent PR merges and tag `v1.0.0` upon release.
+### Remediation Applied
+Configured `.release-please-manifest.json` (`2.0.0`) and `.release-please-config.json` (`release-as: "3.0.0"`) enforcing Conventional Commits release automation over the published `2.0.0` baseline.
 
 ---
 

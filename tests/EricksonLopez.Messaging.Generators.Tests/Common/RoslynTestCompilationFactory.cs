@@ -9,9 +9,6 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace EricksonLopez.Messaging.Generators.Tests.Common;
 
-/// <summary>
-/// Centralized factory for creating CSharp compilations with standard metadata references for Generator tests.
-/// </summary>
 public static class RoslynTestCompilationFactory
 {
     private static readonly MetadataReference[] StandardReferences = new[]
@@ -28,9 +25,6 @@ public static class RoslynTestCompilationFactory
         MetadataReference.CreateFromFile(typeof(System.Text.Json.Serialization.JsonSerializerContext).Assembly.Location)
     };
 
-    /// <summary>
-    /// Creates a compilation for the specified source code.
-    /// </summary>
     public static CSharpCompilation CreateCompilation(string source, string assemblyName = "TestAssembly")
     {
         var normalizedSource = source;

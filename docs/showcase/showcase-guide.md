@@ -1,24 +1,24 @@
 # Progressive Showcase Reference Guide (Levels 00 to 11)
 
-This document serves as the canonical curriculum and reference guide for the [EricksonLopez.Messaging.Sample](../../samples/EricksonLopez.Messaging.Sample/Program.cs) reference project. Each level illustrates a progressive architectural tier of the framework using exclusively verified public APIs.
+This document serves as the canonical curriculum and reference guide for the [EricksonLopez.Messaging.Showcase](../../samples/EricksonLopez.Messaging.Showcase/Program.cs) reference project. Each level illustrates a progressive architectural tier of the framework using exclusively verified public APIs.
 
 ---
 
 ## Progressive Learning Curriculum
 
 ```mermaid
-graph TD
-    L0["Level 00: Conceptual Architecture\nNative AOT, Result Monad, Core Philosophy"] --> L1["Level 01: Quick Start\nAddMessaging, Minimal Host, InMemory Bus"]
-    L1 --> L2["Level 02: Full Configuration\nMessagingOptionsBuilder, Resilience, DI Tuning"]
-    L2 --> L3["Level 03: Core Use Cases\n1:N Pub/Sub, 1:1 Commands, Batching, Envelopes"]
-    L3 --> L4["Level 04: Advanced Integration\nEvents Bridge, PartitionKey, Transport Substitution"]
-    L4 --> L5["Level 05: Background Processing & Lifecycle\nMessagingConsumerHostedService, Draining, Shutdown"]
-    L5 --> L6["Level 06: Error Handling & Resilience\nRetry with Jitter, Circuit Breaker, DLQ, Timeouts"]
-    L6 --> L7["Level 07: Scalability & Performance\nConcurrency, Prefetch Limits, Zero-Allocation Buffers"]
-    L7 --> L8["Level 08: Customization\nCustom Middleware, Custom Transports, Custom Serializers"]
-    L8 --> L9["Level 09: Broker Extensions\nRabbitMQ, Kafka, Azure Service Bus, AWS SQS"]
-    L9 --> L10["Level 10: Enterprise Patterns\nOpenTelemetry, HealthChecks, Schema Upcasting, Test Harness"]
-    L10 --> L11["Level 11: Dispatch & Transport Internals\nMessage Deferral, Deduplication Stores, Handler Registry"]
+flowchart TD
+    L0["Level 00: Conceptual & Invariant Foundation"] --> L1["Level 01: Quick Start"]
+    L1 --> L2["Level 02: Full Configuration & Options"]
+    L2 --> L3["Level 03: Core Use Cases (Pub/Sub, Send, Batch)"]
+    L3 --> L4["Level 04: Advanced Integration (Generators & CloudEvents)"]
+    L4 --> L5["Level 05: Background Processing & Lifecycle"]
+    L5 --> L6["Level 06: Error Handling & Resilience"]
+    L6 --> L7["Level 07: Scalability & Batch Transport"]
+    L7 --> L8["Level 08: Custom Middleware, Transports & Serializers"]
+    L8 --> L9["Level 09: Broker Extensions & DI"]
+    L9 --> L10["Level 10: Enterprise Patterns & Test Harness"]
+    L10 --> L11["Level 11: Comprehensive Public API Coverage Gate"]
 ```
 
 ---
@@ -30,7 +30,7 @@ graph TD
   - Zero runtime reflection lookups (`Type.GetType`, `MethodInfo.Invoke`).
   - Functional railway control flow via `Result` / `ValueTask<Result>` (`EricksonLopez.Result`).
   - Unified transport abstraction across diverse broker topologies.
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L95-L149).
+- **Reference Code**: [Level00_Conceptual.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level00_Conceptual.cs).
 
 ---
 
@@ -41,7 +41,7 @@ graph TD
   - `builder.Services.AddMessaging()`
   - `builder.Services.AddMessageHandler<PingMessage, PingHandler>()`
   - `IMessagePublisher.PublishAsync(message)`
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L151-L186).
+- **Reference Code**: [Level01_QuickStart.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level01_QuickStart.cs).
 
 ---
 
@@ -52,7 +52,7 @@ graph TD
   - `MessagingOptionsBuilder`: `AddCircuitBreaker`, `AddHandlerTimeout`, `AddRetry`, `AddUpcasting`, `AddDeduplication`, `ConfigureConsumer`.
   - `services.AddMessagingHealthCheck()`
   - `InMemoryTransportOptions` and `TransportSubscriptionOptions`.
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L188-L329).
+- **Reference Code**: [Level02_Configuration.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level02_Configuration.cs).
 
 ---
 
@@ -65,7 +65,7 @@ graph TD
   - `PublishBatchAsync<T>` (High-throughput bulk publication).
   - `SendBatchAsync<T>` (Bulk command transmission).
   - `MessageEnvelope<T>.Create` (Explicit carrier pairing payload with `TransportMessageMetadata`).
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L331-L489).
+- **Reference Code**: [Level03_RealWorldUseCases.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level03_RealWorldUseCases.cs).
 
 ---
 
@@ -76,7 +76,7 @@ graph TD
   - `MessagingEventPublisher` bridging `IEventPublisher` (`EricksonLopez.Events.Contracts`).
   - `[PartitionKey]` attribute and dynamic runtime resolver extraction.
   - Direct dispatch via `IMessageDispatcher.DispatchAsync`.
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L491-L561).
+- **Reference Code**: [Level04_AdvancedIntegration.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level04_AdvancedIntegration.cs).
 
 ---
 
@@ -87,7 +87,7 @@ graph TD
   - `MessagingConsumerHostedService`
   - `IMessageConsumer.DrainInFlightMessagesAsync`
   - `IMessageConsumer.StopReceivingAsync`
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L563-L622).
+- **Reference Code**: [Level05_Processing.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level05_Processing.cs).
 
 ---
 
@@ -99,7 +99,7 @@ graph TD
   - `RetryMiddleware` with exponential backoff and randomized full jitter.
   - `CircuitBreakerMiddleware` (state transitions: `Closed`, `Open`, `HalfOpen`).
   - `IDeadLetterQueue` and `DeadLetterReason.FromException`.
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L624-L800).
+- **Reference Code**: [Level06_ErrorHandling.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level06_ErrorHandling.cs).
 
 ---
 
@@ -109,7 +109,7 @@ graph TD
 - **Key APIs Demonstrated**:
   - `MessageConsumerOptions`: `MaxConcurrency`, `PrefetchCount`, `UnhandledFailureAckResult`.
   - Zero-allocation payload serialization via `IBufferWriter<byte>`.
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L801-L900).
+- **Reference Code**: [Level07_Scalability.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level07_Scalability.cs).
 
 ---
 
@@ -120,7 +120,7 @@ graph TD
   - Custom `IMessageMiddleware` (`AuditMiddleware`).
   - Custom `IMessageTransport` implementation.
   - Custom `IMessageSerializer` with direct byte writer support.
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L901-L1050).
+- **Reference Code**: [Level08_Customization.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level08_Customization.cs).
 
 ---
 
@@ -132,28 +132,28 @@ graph TD
   - `services.AddKafkaMessagingTransport(...)`
   - `services.AddAzureServiceBusMessagingTransport(...)`
   - `services.AddAwsSqsMessagingTransport(...)`
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L1051-L1200).
+- **Reference Code**: [Level09_DependencyInjection.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level09_DependencyInjection.cs).
 
 ---
 
 ### Level 10 — Enterprise Patterns
 - **Detailed Guide**: [level-10-enterprise-patterns.md](level-10-enterprise-patterns.md)
-- **Purpose**: Enterprise-grade observability, schema evolution, dynamic partitioning, and integration testing.
+- **Purpose**: OpenTelemetry observability, schema evolution, dynamic partitioning, and integration testing.
 - **Key APIs Demonstrated**:
   - OpenTelemetry tracing and metrics: `AddMessagingInstrumentation()`.
   - Schema upcasting: `AddMessageUpcaster<TOld, TNew, TUpcaster>()`.
   - `IPartitionKeyResolver` dynamic partition resolution.
   - Deterministic in-memory testing via `InMemoryTestHarness`.
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L1201-L1380).
+- **Reference Code**: [Level10_EnterpriseArchitecture.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level10_EnterpriseArchitecture.cs).
 
 ---
 
-### Level 11 — Dispatch & Transport Internals
+### Level 11 — Comprehensive Public API Coverage Gate
 - **Detailed Guide**: [level-11-internals.md](level-11-internals.md)
-- **Purpose**: Understand internal dispatch mechanics, deduplication stores, and message deferral.
+- **Purpose**: Exercise all remaining overloads, claim lifecycle adapters, header guards, readiness checks, and internal dispatch mechanics.
 - **Key APIs Demonstrated**:
-  - `IDeferableMessageTransport.DeferRawAsync`
-  - `IMessageDeduplicationStore` (`TryAcquireAsync`, `ReleaseAsync`)
-  - `MiddlewarePipeline.BuildChain`
-  - `IHandlerRegistry` and `DefaultMessageDispatcher.HandlerBinding`
-- **Reference Code**: [Program.cs](../../samples/EricksonLopez.Messaging.Sample/Program.cs#L1381-L1550).
+  - `IDeferableMessageTransport.DeferRawAsync` & `ITransportReadinessCheck.CheckReadinessAsync`
+  - `ReservedMessageHeaders` (`IsReserved`, `SanitizeAndSnapshot`) & `SecretRedactor.Sanitize`
+  - `InMemoryMessageDeduplicationStore` & `IdempotencyStoreDeduplicationAdapter` (`TryAcquireClaimAsync`, `CompleteClaimAsync`, `ReleaseClaimAsync`)
+  - `MiddlewarePipeline.BuildChain`, `IKnownMessageTypeRegistry.IsKnownMessageType`, and `DefaultMessageDispatcher.HandlerBinding`
+- **Reference Code**: [Level11_ComprehensiveApiCoverage.cs](../../samples/EricksonLopez.Messaging.Showcase/Levels/Level11_ComprehensiveApiCoverage.cs).

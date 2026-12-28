@@ -1,13 +1,12 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
-
-namespace EricksonLopez.Messaging.Tests.Diagnostics;
-
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using EricksonLopez.Messaging.Diagnostics;
 using Xunit;
+
+namespace EricksonLopez.Messaging.Tests.Diagnostics;
 
 [Trait("Category", "Unit")]
 public class MessagingDiagnosticsTests
@@ -18,7 +17,8 @@ public class MessagingDiagnosticsTests
         // Assert
         MessagingDiagnostics.ActivitySourceName.Should().Be("EricksonLopez.Messaging");
         MessagingDiagnostics.MeterName.Should().Be("EricksonLopez.Messaging");
-        MessagingDiagnostics.Version.Should().Be("2.0.0");
+        MessagingDiagnostics.Version.Should().Be("3.0.0");
+        MessagingDiagnostics.TagMessageType.Should().Be("messaging.message.type");
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public class MessagingDiagnosticsTests
         // Assert
         MessagingDiagnostics.ActivitySource.Should().NotBeNull();
         MessagingDiagnostics.ActivitySource.Name.Should().Be("EricksonLopez.Messaging");
-        MessagingDiagnostics.ActivitySource.Version.Should().Be("2.0.0");
+        MessagingDiagnostics.ActivitySource.Version.Should().Be("3.0.0");
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public class MessagingDiagnosticsTests
         // Assert
         MessagingDiagnostics.Meter.Should().NotBeNull();
         MessagingDiagnostics.Meter.Name.Should().Be("EricksonLopez.Messaging");
-        MessagingDiagnostics.Meter.Version.Should().Be("2.0.0");
+        MessagingDiagnostics.Meter.Version.Should().Be("3.0.0");
     }
 
     [Fact]
@@ -88,6 +88,32 @@ public class MessagingDiagnosticsTests
         MessagingDiagnostics.MessagesDeduplicated.Unit.Should().Be("messages");
         MessagingDiagnostics.MessagesDeduplicated.Description.Should().Be("Total count of duplicate messages detected and skipped.");
     }
+
+    [Fact]
+    public void InFlightMessages_WhenAccessed_HasExpectedProperties()
+    {
+        MessagingDiagnostics.InFlightMessages.Should().NotBeNull();
+        MessagingDiagnostics.InFlightMessages.Name.Should().Be("messaging.in_flight.messages");
+        MessagingDiagnostics.InFlightMessages.Unit.Should().Be("messages");
+        MessagingDiagnostics.InFlightMessages.Description.Should().Be("Current number of in-flight messages being processed across consumers.");
+    }
+
+    [Fact]
+    public void CreateMessageTypeTags_WhenCalled_ProducesTagListWithCanonicalTag()
+    {
+        var tags = MessagingDiagnostics.CreateMessageTypeTags("order.created");
+        tags.Count.Should().Be(1);
+        tags[0].Key.Should().Be("messaging.message.type");
+        tags[0].Value.Should().Be("order.created");
+    }
+
+    [Fact]
+    public void InFlightCounters_IncrementAndDecrement_UpdatesAtomicInFlightCount()
+    {
+        var initial = MessagingDiagnostics.InFlightCount;
+        MessagingDiagnostics.IncrementInFlight();
+        MessagingDiagnostics.InFlightCount.Should().Be(initial + 1);
+        MessagingDiagnostics.DecrementInFlight();
+        MessagingDiagnostics.InFlightCount.Should().Be(initial);
+    }
 }
-
-

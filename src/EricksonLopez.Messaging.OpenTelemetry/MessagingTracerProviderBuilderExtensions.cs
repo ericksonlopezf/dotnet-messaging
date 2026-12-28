@@ -14,7 +14,7 @@ public static class MessagingTracerProviderBuilderExtensions
     /// </summary>
     /// <param name="builder">The tracer provider builder.</param>
     /// <returns>The configured <see cref="TracerProviderBuilder"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
     public static TracerProviderBuilder AddMessagingInstrumentation(this TracerProviderBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);

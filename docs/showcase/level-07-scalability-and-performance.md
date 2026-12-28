@@ -32,8 +32,12 @@ For in-memory architectures, channel capacity bounds prevent unbounded memory gr
 var inMemoryOptions = new InMemoryTransportOptions
 {
     ChannelCapacity = 50_000,
-    FullMode = BoundedChannelFullMode.Wait
+    FullMode = BoundedChannelFullMode.Wait,
+    MaxDeliveryAttempts = 3
 };
+
+await using var transport = new InMemoryMessageTransport();
+HealthCheckResult readiness = await transport.CheckReadinessAsync();
 ```
 
 ---

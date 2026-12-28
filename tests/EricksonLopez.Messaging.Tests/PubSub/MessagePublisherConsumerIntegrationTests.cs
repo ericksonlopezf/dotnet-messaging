@@ -84,7 +84,6 @@ public class MessagePublisherConsumerIntegrationTests
         tracker.LastReceived!.OrderId.Should().Be(message.OrderId);
         tracker.LastReceived.Amount.Should().Be(message.Amount);
 
-        // Cleanup
         await consumer.StopReceivingAsync();
         await consumer.DrainInFlightMessagesAsync();
     }

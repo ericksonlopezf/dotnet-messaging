@@ -9,10 +9,10 @@ using EricksonLopez.Messaging.Dispatch;
 using EricksonLopez.Messaging.Middleware;
 namespace EricksonLopez.Messaging.Tests.Chaos;
 
-using Result = EricksonLopez.Result.Result;
-using Error = EricksonLopez.Result.Error;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Error = EricksonLopez.Result.Error;
+using Result = EricksonLopez.Result.Result;
 
 [Trait("Category", "Chaos")]
 public class MessagingChaosTests

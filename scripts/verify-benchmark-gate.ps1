@@ -1,10 +1,10 @@
-# Copyright © Erickson Lopez. MIT License.
-# ─────────────────────────────────────────────────────────────────────────────
+# Copyright (c) Erickson Lopez. MIT License.
+# -----------------------------------------------------------------------------
 # Automated Benchmark Regression Quality Gate
 # Validates BenchmarkDotNet JSON reports against strict ecosystem invariants:
 #   1. Heap Invariant (Zero-Allocation): Hot-path combinators must allocate 0 B.
 #   2. Latency Threshold: Mean latency must not regress > 5% vs baseline.json.
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 
 [CmdletBinding()]
 param (
@@ -18,7 +18,7 @@ param (
     [double]$MaxLatencyRegressionPercent = 5.0,
 
     [Parameter(Mandatory = $false)]
-    [string]$ZeroAllocPattern = "^(Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|.*_TState.*)",
+    [string]$ZeroAllocPattern = "^(ZeroAlloc_|MessageTypeCache_|MiddlewarePipeline_Invoke|Bind|Map|Tap|ValidateAll|Success|Failure|ZeroAlloc|.*_TState.*)",
 
     [Parameter(Mandatory = $false)]
     [switch]$FailOnMissingReports
@@ -177,7 +177,6 @@ if ($hasBaseline) {
 
 # 4. Evaluate Invariants & Assertions
 $violations = [System.Collections.Generic.List[string]]::new()
-$warnings = [System.Collections.Generic.List[string]]::new()
 $evaluatedResults = [System.Collections.Generic.List[PSCustomObject]]::new()
 
 $uniqueMethods = $currentBenchmarks.Values | Sort-Object -Property Method -Unique
@@ -197,10 +196,9 @@ foreach ($item in $uniqueMethods) {
     # Rule 1: Heap Invariant (Zero-Allocation on Hot Path)
     if ($isZeroAllocRequired) {
         if ($null -eq $allocBytes) {
-            # Memory was not tracked for this benchmark
             $details += "MemoryDiagnoser not captured. "
         } elseif ($allocBytes -gt 0) {
-            $violMsg = "❌ Zero-allocation invariant VIOLATED: Method '$methodName' allocated $allocBytes B (Expected: 0 B)."
+            $violMsg = "[FAIL] Zero-allocation invariant VIOLATED: Method '$methodName' allocated $allocBytes B (Expected: 0 B)."
             $violations.Add($violMsg)
             $status = "FAIL (Allocations > 0B)"
             $details += "Allocated: $allocBytes B (Expected: 0 B). "
@@ -218,11 +216,16 @@ foreach ($item in $uniqueMethods) {
         $baseRecord = if ($baseline.ContainsKey($methodName)) { $baseline[$methodName] } else { $baseline[$item.FullName] }
         $baseMean = Get-PropValue $baseRecord "MeanNs"
 
-        if ($null -ne $baseMean -and $null -ne $meanNs -and $baseMean -gt 0) {
+        if ($null -eq $meanNs -or [double]::IsNaN($meanNs)) {
+            $nanMsg = "[FAIL] Missing or NaN latency statistic for benchmark method '$methodName'."
+            $violations.Add($nanMsg)
+            $status = "FAIL (Missing Statistics)"
+            $details += "Statistics missing or NaN. "
+        } elseif ($null -ne $baseMean -and $baseMean -gt 0) {
             $deltaPct = (($meanNs - $baseMean) / $baseMean) * 100.0
 
             if ($deltaPct -gt $MaxLatencyRegressionPercent) {
-                $regMsg = "⚠️ Latency regressed: '$methodName' took $($meanNs.ToString('F2')) ns vs baseline $($baseMean.ToString('F2')) ns (+$(($deltaPct).ToString('F1'))% > +$MaxLatencyRegressionPercent%)."
+                $regMsg = "[WARN] Latency regressed: '$methodName' took $($meanNs.ToString('F2')) ns vs baseline $($baseMean.ToString('F2')) ns (+$(($deltaPct).ToString('F1'))% > +$MaxLatencyRegressionPercent%)."
                 $violations.Add($regMsg)
                 $status = "FAIL (Latency Regression)"
                 $details += "Latency: +$(($deltaPct).ToString('F1'))% (+$MaxLatencyRegressionPercent% limit). "
@@ -253,12 +256,12 @@ $evaluatedResults | Format-Table -Property Method, ZeroAllocReq, AllocatedBytes,
 $summaryFile = $env:GITHUB_STEP_SUMMARY
 if (-not [string]::IsNullOrWhiteSpace($summaryFile) -and (Test-Path (Split-Path -Parent $summaryFile) -ErrorAction SilentlyContinue)) {
     $sb = [System.Text.StringBuilder]::new()
-    [void]$sb.AppendLine("## ⚡ Benchmark Regression Quality Gate Report")
+    [void]$sb.AppendLine("## Benchmark Regression Quality Gate Report")
     [void]$sb.AppendLine("")
     [void]$sb.AppendLine("| Rule | Invariant | Policy | Result |")
     [void]$sb.AppendLine("|---|---|---|---|")
-    [void]$sb.AppendLine("| **Rule 1 (Heap)** | Zero-Allocation on Hot Path (`$ZeroAllocPattern`) | Must allocate **0 B** | $(if ($violations | Where-Object { $_ -match "Zero-allocation" }) { "❌ **FAILED**" } else { "✅ **PASSED**" }) |")
-    [void]$sb.AppendLine("| **Rule 2 (Latency)** | Nanosecond Regression vs Baseline | Max **+$MaxLatencyRegressionPercent%** | $(if ($violations | Where-Object { $_ -match "Latency" }) { "❌ **FAILED**" } else { "✅ **PASSED**" }) |")
+    [void]$sb.AppendLine("| **Rule 1 (Heap)** | Zero-Allocation on Hot Path (`$ZeroAllocPattern`) | Must allocate **0 B** | $(if ($violations | Where-Object { $_ -match "Zero-allocation" }) { "**FAILED**" } else { "**PASSED**" }) |")
+    [void]$sb.AppendLine("| **Rule 2 (Latency)** | Nanosecond Regression vs Baseline | Max **+$MaxLatencyRegressionPercent%** | $(if ($violations | Where-Object { $_ -match "Latency" }) { "**FAILED**" } else { "**PASSED**" }) |")
     [void]$sb.AppendLine("")
     [void]$sb.AppendLine("### Evaluated Benchmark Results ($($evaluatedResults.Count) operations)")
     [void]$sb.AppendLine("")
@@ -266,31 +269,31 @@ if (-not [string]::IsNullOrWhiteSpace($summaryFile) -and (Test-Path (Split-Path 
     [void]$sb.AppendLine("|---|:---:|:---:|:---:|:---:|")
 
     foreach ($res in $evaluatedResults) {
-        $statusIcon = if ($res.Status -eq "PASS") { "✅ PASS" } else { "❌ $($res.Status)" }
+        $statusIcon = if ($res.Status -eq "PASS") { "PASS" } else { "FAIL: $($res.Status)" }
         [void]$sb.AppendLine("| `$($res.Method)` | $($res.ZeroAllocReq) | $($res.AllocatedBytes) | $($res.MeanNs) | $statusIcon |")
     }
 
     if ($violations.Count -gt 0) {
         [void]$sb.AppendLine("")
-        [void]$sb.AppendLine("### ❌ Violations Detected")
+        [void]$sb.AppendLine("### Violations Detected")
         foreach ($v in $violations) {
             [void]$sb.AppendLine("- $v")
         }
     }
 
-    [System.IO.File]::AppendAllText($summaryFile, $sb.ToString(), [System.Text.Encoding]::UTF8)
+    [System.IO.File]::AppendAllText($summaryFile, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
 }
 
 # 7. Final Verdict and Exit Code
 Write-Host "============================================================" -ForegroundColor Magenta
 if ($violations.Count -gt 0) {
-    Write-Host "❌ BENCHMARK GATE FAILED: $($violations.Count) violation(s) detected:`n" -ForegroundColor Red
+    Write-Host "[FAIL] BENCHMARK GATE FAILED: $($violations.Count) violation(s) detected:`n" -ForegroundColor Red
     foreach ($v in $violations) {
         Write-Host "  $v" -ForegroundColor Red
         Write-Host "::error::$v"
     }
     exit 1
 } else {
-    Write-Host "✅ BENCHMARK GATE PASSED: All zero-allocation invariants and latency thresholds verified successfully." -ForegroundColor Green
+    Write-Host "[OK] BENCHMARK GATE PASSED: All zero-allocation invariants and latency thresholds verified successfully." -ForegroundColor Green
     exit 0
 }

@@ -306,6 +306,7 @@ public class AzureServiceBusMessageTransportTests
         var client = Substitute.For<ServiceBusClient>();
         var sender = Substitute.For<ServiceBusSender>();
         var logger = Substitute.For<ILogger<AzureServiceBusMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         client.CreateSender("my-topic").Returns(sender);
 
         sender.SendMessageAsync(Arg.Any<ServiceBusMessage>(), Arg.Any<CancellationToken>())
@@ -449,6 +450,7 @@ public class AzureServiceBusMessageTransportTests
         var client = Substitute.For<ServiceBusClient>();
         var sender = Substitute.For<ServiceBusSender>();
         var logger = Substitute.For<ILogger<AzureServiceBusMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         client.CreateSender("my-topic").Returns(sender);
 
         sender.SendMessagesAsync(Arg.Any<IEnumerable<ServiceBusMessage>>(), Arg.Any<CancellationToken>())
@@ -572,6 +574,7 @@ public class AzureServiceBusMessageTransportTests
         var client = Substitute.For<ServiceBusClient>();
         var sender = Substitute.For<ServiceBusSender>();
         var logger = Substitute.For<ILogger<AzureServiceBusMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         client.CreateSender("orders.topic").Returns(sender);
         sender.SendMessageAsync(Arg.Any<ServiceBusMessage>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Service bus unavailable"));
@@ -708,6 +711,7 @@ public class AzureServiceBusMessageTransportTests
         var client = Substitute.For<ServiceBusClient>();
         var processor = Substitute.For<ServiceBusProcessor>();
         var logger = Substitute.For<ILogger<AzureServiceBusMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         client.CreateProcessor("bad-queue", Arg.Any<ServiceBusProcessorOptions>()).Returns(processor);
         processor.StartProcessingAsync(Arg.Any<CancellationToken>())
@@ -1074,6 +1078,7 @@ public class AzureServiceBusMessageTransportTests
         var client = Substitute.For<ServiceBusClient>();
         var processor = Substitute.For<ServiceBusProcessor>();
         var logger = Substitute.For<ILogger<AzureServiceBusMessageTransport>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         client.CreateProcessor("error-queue", Arg.Any<ServiceBusProcessorOptions>()).Returns(processor);
 
         using var transport = new AzureServiceBusMessageTransport(client: client, logger: logger);

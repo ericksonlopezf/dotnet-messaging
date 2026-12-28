@@ -1,14 +1,16 @@
 // Copyright © Erickson Lopez. MIT License.
-namespace EricksonLopez.Messaging.Middleware;
-
 using System;
 using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.Messaging.Contracts;
-using EricksonLopez.Result;
+using EricksonLopez.Messaging.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+
+namespace EricksonLopez.Messaging.Middleware;
+
+using EricksonLopez.Result;
 
 /// <summary>
 /// Provides circuit breaker resilience middleware to halt message processing when failure thresholds are breached.
@@ -29,7 +31,7 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
     private readonly CircuitBreakerOptions _options;
     private readonly ILogger<CircuitBreakerMiddleware> _logger;
     private readonly TimeProvider _timeProvider;
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     private enum State
     {
@@ -42,6 +44,7 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
     private int _consecutiveFailures;
     private long _openedTimestamp;
     private long _firstFailureTimestamp;
+    private bool _halfOpenProbeInFlight;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CircuitBreakerMiddleware"/> class with the specified options and logger.
@@ -70,7 +73,7 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="next"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="next"/> is <see langword="null"/>.</exception>
     public async ValueTask<Result> InvokeAsync(
         MessageContext context,
         MessageExecutionDelegate next,
@@ -81,7 +84,8 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_state == State.Open)
+        bool isProbe = false;
+        if (_state != State.Closed)
         {
             lock (_lock)
             {
@@ -91,7 +95,7 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
                     if (elapsed >= _options.BreakDuration)
                     {
                         _state = State.HalfOpen;
-                        _logger.LogInformation("Circuit breaker transitioned from OPEN to HALF-OPEN.");
+                        MessagingLog.CircuitBreakerHalfOpen(_logger);
                     }
                     else
                     {
@@ -100,37 +104,59 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
                             description: "Circuit breaker is OPEN. Message processing is temporarily halted."));
                     }
                 }
+
+                if (_state == State.HalfOpen)
+                {
+                    if (_halfOpenProbeInFlight)
+                    {
+                        return Result.Failure(Error.Failure(
+                            code: "Messaging.CircuitBreaker.Open",
+                            description: "Circuit breaker is HALF-OPEN. Probe execution is currently in flight."));
+                    }
+
+                    _halfOpenProbeInFlight = true;
+                    isProbe = true;
+                }
             }
         }
 
-        Result result = default;
+        Result result;
         try
         {
             result = await next(context, cancellationToken).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                RecordSuccess();
+            }
+            else if (_options.FailureFilter is null || _options.FailureFilter(result.Error))
+            {
+                RecordFailure();
+            }
+            else if (isProbe)
+            {
+                // A non-infrastructure filtered error (e.g., domain validation) indicates the downstream dependency responded.
+                RecordSuccess();
+            }
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             RecordFailure();
             throw;
         }
-
-        if (result.IsSuccess)
+        finally
         {
-            RecordSuccess();
-        }
-        else if (_options.FailureFilter is null || _options.FailureFilter(result.Error))
-        {
-            RecordFailure();
+            if (isProbe)
+            {
+                lock (_lock)
+                {
+                    _halfOpenProbeInFlight = false;
+                }
+            }
         }
 
         return result;
     }
 
-    /// <remarks>
-    /// A successful execution always resets <c>_consecutiveFailures</c> to zero, regardless of prior failure count.
-    /// This means that a single success in <see cref="State.Closed"/> or <see cref="State.HalfOpen"/> state
-    /// clears all previously accumulated failure history.
-    /// </remarks>
     private void RecordSuccess()
     {
         if (_state == State.Closed && Volatile.Read(ref _consecutiveFailures) == 0)
@@ -145,7 +171,8 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
                 _state = State.Closed;
                 _consecutiveFailures = 0;
                 _firstFailureTimestamp = 0;
-                _logger.LogInformation("Circuit breaker recovered: transitioned from HALF-OPEN to CLOSED.");
+                _halfOpenProbeInFlight = false;
+                MessagingLog.CircuitBreakerClosed(_logger);
             }
             else if (_state == State.Closed)
             {
@@ -161,9 +188,6 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
         {
             var now = _timeProvider.GetTimestamp();
 
-            // Sliding window: if the observation window has expired since the first consecutive failure,
-            // reset the counter before incrementing. This implements SamplingDuration semantics:
-            // only failures within the most recent SamplingDuration window count toward the threshold.
             if (_firstFailureTimestamp != 0)
             {
                 var windowElapsed = _timeProvider.GetElapsedTime(_firstFailureTimestamp);
@@ -184,10 +208,8 @@ public sealed class CircuitBreakerMiddleware : IMessageMiddleware
             {
                 _state = State.Open;
                 _openedTimestamp = now;
-                _logger.LogWarning(
-                    "Circuit breaker TRIPPED OPEN. Failure threshold breached ({Failures} consecutive failures within {Window}).",
-                    _consecutiveFailures,
-                    _options.SamplingDuration);
+                _halfOpenProbeInFlight = false;
+                MessagingLog.CircuitBreakerOpened(_logger, _consecutiveFailures, _options.SamplingDuration);
             }
         }
     }

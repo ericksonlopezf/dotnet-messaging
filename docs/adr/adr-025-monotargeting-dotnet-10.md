@@ -18,13 +18,13 @@ All production runtime packages in the `EricksonLopez.Messaging` ecosystem are *
 ```xml
 <PropertyGroup>
   <TargetFramework>net10.0</TargetFramework>
-  <ImplicitUsings>enable</ImplicitUsings>
+  <ImplicitUsings>disable</ImplicitUsings>
   <Nullable>enable</Nullable>
 </PropertyGroup>
 ```
 
 The only exceptions are compiler tooling packages:
-- `EricksonLopez.Messaging.Generators`: Targets `netstandard2.0` to run seamlessly inside the Roslyn 4.8+ compiler host and IDEs (Visual Studio, VS Code, Rider).
+- `EricksonLopez.Messaging.Generators`: Targets `netstandard2.0` to run inside the Roslyn 4.8+ compiler host and IDEs (Visual Studio, VS Code, Rider).
 - `EricksonLopez.Messaging.Analyzers`: Targets `netstandard2.0` to run inside Roslyn analyzer hosts.
 
 ## Consequences
@@ -34,6 +34,6 @@ The only exceptions are compiler tooling packages:
   - Guarantees modern runtime semantics for `ValueTask<Result>` functional dispatch.
 - **Trade-offs**:
   - Consuming applications must target .NET 10 (`net10.0`) or higher to reference `EricksonLopez.Messaging` runtime packages.
-  - Legacy applications on .NET 8 / .NET 9 cannot consume 1.0.0 packages without upgrading their project target framework.
+  - Legacy applications on .NET 8 / .NET 9 cannot consume `EricksonLopez.Messaging` packages (`1.0.0` through `3.0.0`) without upgrading their project target framework to `.NET 10 LTS` (`net10.0`).
 - **Documentation Alignment**:
   - Documentation and `README.md` must state `.NET 10 (net10.0)` as the primary runtime target, rather than claiming active multi-targeting across older frameworks.
