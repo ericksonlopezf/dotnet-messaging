@@ -73,7 +73,7 @@ The repository defines 10 specialized GitHub Actions workflows located in `.gith
 | **Benchmark Invariants** | BenchmarkDotNet | **0 B Heap Allocation**, $\le 5\%$ Latency Regression | Enforced in `benchmark-regression-gate.yml` |
 | **Static Analysis** | SonarCloud + Roslyn | Zero code smells, zero security hotspots | Enforced in `dotnet-build-test.yml` |
 | **Compiler Warnings** | MSBuild Roslyn | `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` | Enforced across all projects |
-| **Trimming / AOT** | .NET Trimmer & Native AOT | Zero IL2026/IL3050 warnings; `<IsAotCompatible>true</IsAotCompatible>` (except Kafka) | Enforced in `aot-smoke-test.yml` |
+| **Trimming / AOT** | .NET Trimmer & Native AOT | Zero IL2026/IL3050 warnings; `<IsAotCompatible>true</IsAotCompatible>` on 9 runtime packages (`Kafka` `false` for `librdkafka`; `Analyzers` & `Generators` `netstandard2.0` `false`) | Enforced in `aot-smoke-test.yml` |
 | **Dependency Audits** | GitHub Dependabot | Weekly scanning for NuGet packages and GitHub Actions | Enforced via `.github/dependabot.yml` |
 | **Repository Compliance**| PowerShell Invariant Script | 100% compliance across file casing, licensing, and architecture rules | Enforced in `repo-compliance.yml` |
 
@@ -83,7 +83,7 @@ The repository defines 10 specialized GitHub Actions workflows located in `.gith
 
 | Secret Name | Purpose | Workflows Used |
 | :--- | :--- | :--- |
-| `SNK_KEY` | Base64-encoded Strong Name Key (`.snk`) for assembly signing. | `ci.yml`, `dotnet-build-test.yml`, `aot-smoke-test.yml`, `benchmark-regression-gate.yml`, `benchmarks.yml`, `weekly-benchmarks.yml`, `publish.yml` |
+| `SNK_KEY` | Optional CI base64 Strong Name Key (`.snk`) override; `EricksonLopez.snk` is committed in-repo (`PublicSign=true` locally / `PublicSign=false` in CI). | `ci.yml`, `dotnet-build-test.yml`, `aot-smoke-test.yml`, `benchmark-regression-gate.yml`, `benchmarks.yml`, `weekly-benchmarks.yml`, `publish.yml` |
 | `CODECOV_TOKEN` | Authentication token for uploading coverage reports to Codecov. | `ci.yml`, `dotnet-build-test.yml`, `publish.yml` |
 | `SONAR_TOKEN` | Authentication token for SonarCloud static code analysis. | `ci.yml`, `dotnet-build-test.yml` |
 | `GITHUB_TOKEN` | Automatic GitHub token with scoped permissions for Releases, commit statuses, and PR checks. | `dotnet-build-test.yml`, `mutation-testing.yml`, `release-please.yml` |

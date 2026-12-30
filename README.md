@@ -142,7 +142,7 @@ The executable reference implementation is located in [`samples/EricksonLopez.Me
 - [**Best Practices Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/best-practices.md) — Production design patterns, immutability rules, and middleware ordering.
 - [**Performance Overview**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/performance.md) — Native AOT dispatch, `ValueTask<Result>`, batching, and ThreadPool starvation prevention.
 - [**Performance & Optimization Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/performance-guide.md) — Memory optimization, zero-copy buffers, and thread pool starvation prevention.
-- [**Troubleshooting & FAQ**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/troubleshooting.md) — Diagnostic codes, circuit breaker state troubleshooting, and FAQ.
+- [**Troubleshooting**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/troubleshooting.md) & [**FAQ**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/faq.md) — Diagnostic codes, circuit breaker state troubleshooting, and operational FAQ.
 - [**Ecosystem Integration Guide**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/ecosystem-integration.md) — Boundaries between `Messaging`, `Events`, `Mediator`, and `Outbox`.
 - [**Build, CI/CD & Quality Engineering**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/ci-cd-and-quality.md) — Workflows, Coverlet coverage, SonarCloud, and Stryker.NET quality gates.
 - [**NuGet Package Ecosystem**](https://github.com/ericksonlopezf/dotnet-messaging/blob/main/docs/package-ecosystem.md) — CPM dependencies, package graph, and transport comparison matrix.
@@ -760,13 +760,18 @@ All test suites follow the strict convention:
 
 | Benchmark Operation | Mean Latency | Allocated Memory | Note |
 | :--- | ---: | ---: | :--- |
-| `MessageTypeCache<T>.TypeName` (`ZeroAlloc_*`) | 0.75 ns | **0 B** | Cached static generic metadata resolution |
-| `MiddlewarePipeline.BuildChain` (3-Stage Invoke) | 7.37 ns | **0 B** | Pre-compiled inline delegate chain with `ValueTask<Result>` |
-| `NativeAotJsonSerializer.Serialize<T>` | 112.17 ns | **96 B** | `JsonSerializerContext` compile-time UTF-8 serialization |
-| `NativeAotJsonSerializer.Deserialize<T>` | 426.31 ns | **168 B** | Direct `ReadOnlyMemory<byte>` source-generated deserialization |
-| `MessagePublisher.PublishAsync<T>` (In-Memory) | 456.63 ns | **336 B** | UUIDv7 metadata + UTF-8 JSON + channel handoff |
-| `DefaultMessageDispatcher.DispatchAsync` (Unpooled) | 635.67 ns | **560 B** | End-to-end JSON deserialize + `MessageContext` + scoped handler |
-| `DefaultMessageDispatcher.DispatchAsync` (Pooled + Default Pipeline) | 791.10 ns | **504 B** | `ObjectPool<MessageContext>` (-56 B) + `Tracing`/`Logging`/`ExceptionHandling` (+0 B) |
+| `ZeroAlloc_MessageTypeCache_ResolveTypeName` | `0.76 ns` | **0 B** | Cached static generic metadata resolution |
+| `Handler_ResolveTypeName` | `0.97 ns` | **0 B** | Fast handler type name resolution |
+| `ZeroAlloc_MiddlewarePipeline_InvokeChain` | `7.37 ns` | **0 B** | Pre-compiled inline delegate chain with `ValueTask<Result>` |
+| `Serialization_SerializeBufferWriter` | `89.95 ns` | **136 B** | Zero-copy `IBufferWriter<byte>` serialization |
+| `Serialization_Serialize` | `112.18 ns` | **96 B** | `JsonSerializerContext` compile-time UTF-8 serialization |
+| `Deserialization_Deserialize` | `426.31 ns` | **168 B** | Direct `ReadOnlyMemory<byte>` source-generated deserialization |
+| `Send_Message` | `450.58 ns` | **336 B** | Direct point-to-point send through in-memory channel |
+| `Publish_Message` | `456.63 ns` | **336 B** | UUIDv7 metadata + UTF-8 JSON + channel handoff |
+| `Dispatch_Simple` | `635.67 ns` | **560 B** | End-to-end JSON deserialize + `MessageContext` + scoped handler |
+| `Dispatch_PooledContext` | `664.76 ns` | **504 B** | `ObjectPool<MessageContext>` reuse (-56 B) |
+| `Dispatch_WithDefaultPipeline` | `791.11 ns` | **504 B** | `ObjectPool<MessageContext>` (-56 B) + `Tracing`/`Logging`/`ExceptionHandling` (+0 B) |
+| `Dispatch_CancelledPath` | `6,115.98 ns` | **1,184 B** | Cancelled execution path allocation bound |
 
 *(All empirical figures are continuously enforced against `benchmarks/results/baseline.json` via `scripts/verify-benchmark-gate.ps1`).*
 
@@ -902,7 +907,7 @@ stateDiagram-v2
   - **Cause:** No handler registered for the incoming `[MessageType]` string identifier.
   - **Resolution:** Invoke `services.AddMessageHandler<TMessage, THandler>()` or `services.AddGeneratedMessagingHandlers()` in `Program.cs`. Ensure the `[MessageType("...")]` string matches between publisher and subscriber.
 - **`Messaging.CircuitBreaker.Open`**:
-  - **Symptom:** Inbound messages immediately fail with `Messaging.CircuitBreaker.Open` without reaching handler logic.
+  - **Symptom:** Inbound messages immediately short-circuit with `Messaging.CircuitBreaker.Open` (`TransportAckResult.NackRequeue` for deferred redelivery, not Dead-Letter Queue) without reaching handler logic.
   - **Cause:** Downstream failures exceeded `FailureThreshold` in `CircuitBreakerOptions`.
   - **Resolution:** Inspect logs for downstream service or database outages. The circuit breaker automatically transitions to `HalfOpen` after `BreakDuration` (default: 30s) and self-heals upon the first successful execution.
 - **`Messaging.Handler.Timeout`**:

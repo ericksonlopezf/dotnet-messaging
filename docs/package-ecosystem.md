@@ -61,39 +61,40 @@ All package versions are centrally managed in `Directory.Packages.props`:
 
 | Dependency Group | Package Name | Pinned Version | Consumed By |
 | :--- | :--- | :--- | :--- |
-| **Core & Extensions** | `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.12` | Abstractions, Core, Transports, Events |
-| | `Microsoft.Extensions.DependencyInjection` | `10.0.12` | Core, Sample, Benchmarks, Tests |
-| | `Microsoft.Extensions.Logging.Abstractions` | `10.0.12` | Core, Transports |
-| | `Microsoft.Extensions.Logging` | `10.0.12` | Sample, Tests |
-| | `Microsoft.Extensions.Logging.Console` | `10.0.12` | Sample |
-| | `Microsoft.Extensions.Hosting.Abstractions` | `10.0.12` | Core |
-| | `Microsoft.Extensions.Hosting` | `10.0.12` | Sample, Tests |
-| | `Microsoft.Extensions.Options` | `10.0.12` | Core, Transports, Events |
-| | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | `10.0.12` | Core |
+| **Core & Extensions** | `Microsoft.Extensions.DependencyInjection.Abstractions` | `11.0.1` | Abstractions, Core, Transports, Events, Idempotency |
+| | `Microsoft.Extensions.DependencyInjection` | `11.0.1` | Core, Sample, Benchmarks, Tests |
+| | `Microsoft.Extensions.Logging.Abstractions` | `11.0.1` | Core, Transports, Events, Idempotency |
+| | `Microsoft.Extensions.Logging` | `11.0.1` | Sample, Tests |
+| | `Microsoft.Extensions.Logging.Console` | `11.0.1` | Sample |
+| | `Microsoft.Extensions.Hosting.Abstractions` | `11.0.1` | Core |
+| | `Microsoft.Extensions.Hosting` | `11.0.1` | Sample, Tests |
+| | `Microsoft.Extensions.Options` | `11.0.1` | Core, Transports, Events, Idempotency |
+| | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | `11.0.1` | Core |
+| | `Microsoft.Extensions.ObjectPool` | `11.0.1` | Core |
 | | `EricksonLopez.Result` | `4.0.0` | Abstractions, Core, Tests |
 | | `EricksonLopez.Events.Contracts` | `3.0.0` | Events, Events.Tests |
 | | `EricksonLopez.Events.CloudEvents` | `3.0.0` | Events, Events.Tests |
 | | `EricksonLopez.Idempotency.Abstractions` | `3.0.0` | Idempotency, Idempotency.Tests |
-| **Brokers & Cloud** | `RabbitMQ.Client` | `7.2.2` | RabbitMQ |
-| | `Azure.Messaging.ServiceBus` | `7.20.2` | AzureServiceBus |
+| **Brokers & Cloud** | `RabbitMQ.Client` | `7.3.1` | RabbitMQ |
+| | `Azure.Messaging.ServiceBus` | `7.21.0` | AzureServiceBus |
 | | `Azure.Identity` | `1.21.0` | AzureServiceBus |
-| | `Confluent.Kafka` | `2.15.1` | Kafka |
-| | `AWSSDK.SQS` | `4.0.100.14` | AwsSqs |
-| **Observability** | `OpenTelemetry` | `1.19.1` | OpenTelemetry, Sample, Tests |
-| | `OpenTelemetry.Api` | `1.19.1` | OpenTelemetry |
-| | `OpenTelemetry.Extensions.Hosting` | `1.19.1` | OpenTelemetry, Sample |
-| | `OpenTelemetry.Exporter.Console` | `1.19.1` | Sample |
+| | `Confluent.Kafka` | `2.16.0` | Kafka |
+| | `AWSSDK.SQS` | `4.1.100.2` | AwsSqs |
+| **Observability** | `OpenTelemetry` | `1.22.0` | OpenTelemetry, Sample, Tests |
+| | `OpenTelemetry.Api` | `1.22.0` | OpenTelemetry |
+| | `OpenTelemetry.Extensions.Hosting` | `1.22.0` | OpenTelemetry, Sample |
+| | `OpenTelemetry.Exporter.Console` | `1.22.0` | Sample |
 | **Roslyn Tooling** | `Microsoft.CodeAnalysis.CSharp` | `5.9.0` | Analyzers, Generators, Tests |
 | | `Microsoft.CodeAnalysis.Analyzers` | `5.9.0` | Analyzers, Generators |
 | | `Microsoft.CodeAnalysis.Common` | `5.9.0` | Analyzers, Generators, Tests |
-| **Build & SourceLink** | `Microsoft.SourceLink.GitHub` | `10.0.401` | All Packable Projects (`Directory.Build.props`) |
-| **Testing & Benchmarks** | `Microsoft.NET.Test.Sdk` | `18.10.1` | All Test Projects |
+| **Build & SourceLink** | `Microsoft.SourceLink.GitHub` | `11.0.101` | All Packable Projects (`Directory.Build.props`) |
+| **Testing & Benchmarks** | `Microsoft.NET.Test.Sdk` | `18.13.0` | All Test Projects |
 | | `xunit` | `2.9.3` | All Test Projects |
-| | `xunit.runner.visualstudio` | `4.0.0` | All Test Projects |
-| | `coverlet.collector` | `10.0.1` | All Test Projects |
+| | `xunit.runner.visualstudio` | `4.0.2` | All Test Projects |
+| | `coverlet.collector` | `10.1.1` | All Test Projects |
 | | `AwesomeAssertions` | `9.6.0` | All Test Projects |
 | | `NSubstitute` | `6.2.0` | All Test Projects |
-| | `FsCheck.Xunit` | `3.4.0` | Messaging.Tests |
+| | `FsCheck.Xunit` | `3.6.1` | Messaging.Tests |
 | | `BenchmarkDotNet` | `0.15.8` | Benchmarks |
 
 ---

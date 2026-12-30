@@ -139,3 +139,12 @@ To guarantee Clean Architecture compliance:
 1. **No Domain Entity Leaks (`ELMSG005`)**: Message contracts must only contain primitive types, records, or DTOs. Domain entity types (e.g., aggregate roots, entities) are forbidden in message definitions.
 2. **Scoped Handler Lifetimes (`ELMSG004`)**: Handlers must be registered as `Scoped` so that every received message runs within an isolated `IServiceScope`.
 3. **Pure Asynchronous Handlers (`ELMSG008`)**: Handlers must not perform synchronous blocking (`.Result`, `.Wait()`) to prevent thread pool starvation under high messaging volume.
+
+---
+
+## 5. Distributed Idempotency Bridge (`EricksonLopez.Messaging.Idempotency`)
+
+For persistent multi-instance deduplication beyond `InMemoryMessageDeduplicationStore`, install `EricksonLopez.Messaging.Idempotency` and wire `services.AddMessagingIdempotency(...)` alongside `options.AddDeduplication()`:
+
+- Registers `IdempotencyStoreDeduplicationAdapter` (implementing both `IMessageDeduplicationStore` and `IMessageIdempotencyLifecycleStore`) backed by `EricksonLopez.Idempotency.Abstractions.IIdempotencyStore`.
+- Scopes claim fencing by `(TenantId ?? Guid.Empty, handlerScope ?? options.Scope, safeKey <= 128 chars)` with deterministic `OwnerToken`, `ConcurrencyVersion`, and configurable `RetentionBuffer`.

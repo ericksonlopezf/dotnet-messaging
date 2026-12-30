@@ -38,7 +38,30 @@ Publishing messages individually generates a network roundtrip per message. For 
 await publisher.PublishBatchAsync(messages);
 ```
 
-Drivers supporting `IBatchMessageTransport` (such as Azure Service Bus via `ServiceBusMessageBatch` and InMemory) pack messages into unified frames, significantly multiplying throughput. For other transports (RabbitMQ, Kafka, AWS SQS), `PublishBatchAsync` executes an optimized sequential publish fallback with unified cancellation.
+Drivers supporting `IBatchMessageTransport` (`AzureServiceBusMessageTransport` via `ServiceBusMessageBatch`, `AwsSqsMessageTransport` via `SendMessageBatchAsync`, and `InMemoryMessageTransport`) pack messages into unified frames or native batches, significantly multiplying throughput. For `RabbitMQ` and `Kafka`, `PublishBatchAsync` executes an optimized sequential publish fallback with unified cancellation.
+
+---
+
+## 4. Measured BenchmarkDotNet Baseline (`baseline.json`)
+
+Measured against `.NET 10.0.14` (`X64 RyuJIT x86-64-v3`, `BenchmarkDotNet v0.15.8`) in [`benchmarks/results/baseline.json`](../benchmarks/results/baseline.json) (generated `2026-12-13`):
+
+| Benchmark Method | Mean Latency | Allocated | Zero-Alloc |
+|---|---:|---:|---:|
+| `ZeroAlloc_MessageTypeCache_ResolveTypeName` | `0.76 ns` | `0 B` | Yes |
+| `Handler_ResolveTypeName` | `0.97 ns` | `0 B` | Yes |
+| `ZeroAlloc_MiddlewarePipeline_InvokeChain` | `7.37 ns` | `0 B` | Yes |
+| `Serialization_SerializeBufferWriter` | `89.95 ns` | `136 B` | No |
+| `Serialization_Serialize` | `112.18 ns` | `96 B` | No |
+| `Deserialization_Deserialize` | `426.31 ns` | `168 B` | No |
+| `Send_Message` | `450.58 ns` | `336 B` | No |
+| `Publish_Message` | `456.63 ns` | `336 B` | No |
+| `Dispatch_Simple` | `635.67 ns` | `560 B` | No |
+| `Dispatch_PooledContext` | `664.76 ns` | `504 B` | No |
+| `Dispatch_WithDefaultPipeline` | `791.11 ns` | `504 B` | No |
+| `Dispatch_CancelledPath` | `6,115.98 ns` | `1,184 B` | No |
+
+> **Artifact Status Disclosure**: The committed local snapshot in `BenchmarkDotNet.Artifacts/results/EricksonLopez.Messaging.Benchmarks.MessagingBenchmarks-report-github.md` reports `NA` across its 8 methods due to BenchmarkDotNet runner errors (`Benchmarks with issues`); `benchmarks/results/baseline.json` serves as the canonical `.NET 10.0.14` gate baseline.
 
 ---
 

@@ -16,7 +16,7 @@ Operational troubleshooting guides, error codes, Roslyn analyzer diagnostic rule
 ---
 
 ### `Messaging.CircuitBreaker.Open`
-- **Symptom**: Incoming messages are immediately short-circuited and routed to Dead-Letter Queue without invoking handler delegates.
+- **Symptom**: Incoming messages are immediately short-circuited and returned with `TransportAckResult.NackRequeue` (requeued/abandoned for deferred redelivery rather than Dead-Letter Queue) without invoking handler delegates.
 - **Root Cause**: The handler has accumulated consecutive failures exceeding `FailureThreshold` in `CircuitBreakerOptions`.
 - **Mitigation**:
   1. Inspect downstream dependency telemetry (database locks, external HTTP API outages).
